@@ -21,7 +21,7 @@ jobs:
       db:
         image: mariadb:10.11
         env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+          MARIADB_ROOT_PASSWORD: throwaway
         ports: ["3307:3306"]
         options: >-
           --health-cmd="healthcheck.sh --connect --innodb_initialized"
@@ -39,9 +39,9 @@ jobs:
           echo "$RUNNER_TEMP/apache-maven-3.9.11/bin" >> "$GITHUB_PATH"
       - name: Configure database
         run: |
-          mysql -h127.0.0.1 -P3307 -uroot -e "set global sql_mode='NO_ENGINE_SUBSTITUTION'; set global character_set_server=utf8; set global collation_server=utf8_general_ci; set global max_connections=1000;"
+          mysql -h127.0.0.1 -P3307 -uroot -pthrowaway -e "set global sql_mode='NO_ENGINE_SUBSTITUTION'; set global character_set_server=utf8; set global collation_server=utf8_general_ci; set global max_connections=1000;"
       - name: Point tests at the database container
-        run: sed -i 's#^DB.url=.*#DB.url=jdbc:mysql://localhost:3307/#' tests/test-simple/src/test/resources/zstack.properties
+        run: sed -i 's#^DB.url=.*#DB.url=jdbc:mysql://localhost:3307/#; s#^DB.password=.*#DB.password=throwaway#' tests/test-simple/src/test/resources/zstack.properties
       - name: Build
         run: mvn -B -ntp -T2 -pl tests/test-simple -am -DskipTests -Djacoco.skip=true install
       - name: Existing case (control)
