@@ -67,6 +67,7 @@ jobs:
             else
               failed=1; echo "CASE $c FAIL"
               grep -nE -A14 "AssertionError|Assertion failed|Unable to deploy|COMPILATION ERROR|Caused by" "$c.log" | cut -c1-240 | head -60
+              echo "--- state history"; grep -E "changed state from|changed status from|status from|HA Worker\]: power|start(ing)? HA|HaStartVm|successfully start vm|reconnect" "$c.log" | tail -30 | cut -c1-300
               echo "--- last warnings"; grep -E " (WARN|ERROR) |\[ERROR\]|error.location" "$c.log" | tail -12 | cut -c1-400
             fi
           done
