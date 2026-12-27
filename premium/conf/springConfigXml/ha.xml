@@ -72,6 +72,12 @@
         </zstack:plugin>
     </bean>
 
+    <bean id="HaStopProofChecker" class="org.zstack.ha.HaStopProofChecker" >
+        <zstack:plugin>
+            <zstack:extension interface="org.zstack.header.vm.BeforeHaStartVmInstanceExtensionPoint" />
+        </zstack:plugin>
+    </bean>
+
     <bean id="VmStateHaListener" class="org.zstack.ha.VmStateHaListener" >
         <zstack:plugin>
             <zstack:extension interface="org.zstack.header.Component" />

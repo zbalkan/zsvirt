@@ -1,0 +1,164 @@
+package org.zstack.test.integration.platforms.ha.dead
+
+import org.springframework.http.HttpEntity
+import org.zstack.compute.host.HostGlobalConfig
+import org.zstack.compute.host.HostIpmiPowerExecutor
+import org.zstack.core.cloudbus.CloudBus
+import org.zstack.core.db.SQL
+import org.zstack.ha.header.HaGlobalConfig
+import org.zstack.ha.vmboot.HaStartVmJudgers
+import org.zstack.header.Constants
+import org.zstack.header.host.HostPowerStatus
+import org.zstack.header.host.HostStatus
+import org.zstack.header.host.HostVO
+import org.zstack.header.message.MessageReply
+import org.zstack.header.vm.HaStartVmInstanceMsg
+import org.zstack.header.vm.VmInstanceConstant
+import org.zstack.header.vm.VmInstanceState
+import org.zstack.header.vm.VmInstanceVO
+import org.zstack.header.vm.VmInstanceVO_
+import org.zstack.kvm.KVMAgentCommands
+import org.zstack.kvm.KVMConstant
+import org.zstack.sdk.HostInventory
+import org.zstack.sdk.VmInstanceInventory
+import org.zstack.test.integration.ZStackTest
+import org.zstack.test.integration.platforms.ha.HaTest
+import org.zstack.testlib.EnvSpec
+import org.zstack.testlib.SubCase
+
+class HaRequireStopProofCase extends SubCase {
+    EnvSpec env
+    CloudBus bus
+    HostInventory host1
+    HostInventory host2
+    VmInstanceInventory vm
+
+    volatile boolean host1Alive = true
+    volatile String stateOnHost1 = null
+    List<String> startedOnHosts = Collections.synchronizedList([])
+
+    @Override
+    void setup() {
+        useSpring(ZStackTest.springSpec)
+    }
+
+    @Override
+    void environment() {
+        env = HaTest.normal()
+    }
+
+    static String hostOf(HttpEntity<String> e) {
+        return e.headers.getFirst(Constants.AGENT_HTTP_HEADER_RESOURCE_UUID)
+    }
+
+    boolean haStart() {
+        startedOnHosts.clear()
+        HaStartVmInstanceMsg msg = new HaStartVmInstanceMsg()
+        msg.vmInstanceUuid = vm.uuid
+        msg.softAvoidHostUuids = [host1.uuid]
+        msg.judgerClassName = HaStartVmJudgers.GeneralJudger.class.name
+        msg.haReason = "test"
+        bus.makeTargetServiceIdByResourceUuid(msg, VmInstanceConstant.SERVICE_ID, vm.uuid)
+        MessageReply reply = bus.call(msg)
+        return reply.success
+    }
+
+    VmInstanceVO vo() {
+        return dbFindByUuid(vm.uuid, VmInstanceVO.class)
+    }
+
+    @Override
+    void test() {
+        bus = bean(CloudBus.class)
+        env.create {
+            host1 = env.inventoryByName("kvm1") as HostInventory
+            host2 = env.inventoryByName("kvm2") as HostInventory
+            vm = env.inventoryByName("vm") as VmInstanceInventory
+            assert vo().hostUuid == host1.uuid
+
+            HostGlobalConfig.PING_HOST_INTERVAL.updateValue(1)
+            env.afterSimulator(KVMConstant.KVM_PING_PATH) { KVMAgentCommands.AgentResponse rsp, HttpEntity<String> e ->
+                rsp.success = host1Alive || json(e.body, KVMAgentCommands.PingCmd).hostUuid != host1.uuid
+                return rsp
+            }
+            env.afterSimulator(KVMConstant.KVM_START_VM_PATH) { rsp, HttpEntity<String> e ->
+                startedOnHosts.add(hostOf(e))
+                return rsp
+            }
+            env.afterSimulator(KVMConstant.KVM_VM_CHECK_STATE) { rsp, HttpEntity<String> e ->
+                if (hostOf(e) == host1.uuid && stateOnHost1 != null) {
+                    rsp.states = [(vm.uuid): stateOnHost1]
+                }
+                return rsp
+            }
+
+            testStartWithoutProofByDefault()
+            HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
+            testConnectedHostStillRunsVm()
+            testHostUnreachable()
+            testHostPoweredOff()
+        }
+    }
+
+    void setUnknown() {
+        SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid).set(VmInstanceVO_.state, VmInstanceState.Unknown).update()
+    }
+
+    void testStartWithoutProofByDefault() {
+        HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_UNKNOWN)
+        setUnknown()
+        assert haStart()
+        assert startedOnHosts == [host2.uuid]
+
+        stopVmInstance {
+            uuid = vm.uuid
+        }
+        startVmInstance {
+            uuid = vm.uuid
+            hostUuid = host1.uuid
+        }
+    }
+
+    void testConnectedHostStillRunsVm() {
+        setUnknown()
+        stateOnHost1 = KVMConstant.KvmVmState.Running.toString()
+        assert !haStart()
+        assert startedOnHosts.isEmpty()
+        assert vo().hostUuid == host1.uuid
+        stateOnHost1 = null
+    }
+
+    void testHostUnreachable() {
+        host1Alive = false
+        retryInSecs {
+            assert dbFindByUuid(host1.uuid, HostVO.class).status == HostStatus.Disconnected
+            assert vo().state == VmInstanceState.Unknown
+        }
+
+        [HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.POWER_ON, HostPowerStatus.UN_CONFIGURED].each {
+            HostIpmiPowerExecutor.setMockedPowerStatus(it)
+            assert !haStart()
+            assert startedOnHosts.isEmpty()
+            // still Unknown on its old host, so HA can try again and nobody can start it by mistake
+            assert vo().state == VmInstanceState.Unknown
+            assert vo().hostUuid == host1.uuid
+        }
+    }
+
+    void testHostPoweredOff() {
+        HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_OFF)
+        assert haStart()
+        assert startedOnHosts == [host2.uuid]
+        assert vo().state == VmInstanceState.Running
+        assert vo().hostUuid == host2.uuid
+    }
+
+    @Override
+    void clean() {
+        host1Alive = true
+        HostIpmiPowerExecutor.setMockedPowerStatus(null)
+        HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
+        HostGlobalConfig.PING_HOST_INTERVAL.resetValue()
+        env.delete()
+    }
+}
