@@ -471,6 +471,10 @@ public class HaKvmWorker implements HaHypervisorWorker {
             if (ratio >= threshold) {
                 report.alive = AliveLevel.Alive;
                 report.evidence = i18n("the host[uuid:%s] is alive, no HA required. The host will be reconnected soon", hostUuid);
+            } else if (HaGlobalConfig.REQUIRE_STORAGE_EVIDENCE.value(Boolean.class)
+                    && context.items.stream().noneMatch(it -> it.error != null && it.error.isError(HaErrors.HEARTBEAT_NOT_UPDATED))) {
+                report.alive = AliveLevel.Alive;
+                report.evidence = i18n("no storage check can confirm that the host[uuid:%s] is dead, HA is not started", hostUuid);
             } else {
                 String errorDetails = "\n\t" + String.join("\n\t",
                         transform(context.items, it -> it.checkerName + ": " + it.alive + ((it.error == null) ? "" : it.error.getDetails())));

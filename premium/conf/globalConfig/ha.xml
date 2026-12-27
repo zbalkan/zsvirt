@@ -154,4 +154,11 @@
         <type>java.lang.Integer</type>
         <defaultValue>60</defaultValue>
     </config>
+    <config>
+        <category>ha</category>
+        <name>host.check.requireStorageEvidence</name>
+        <description>If true, a host is considered dead only if at least one storage-based check confirms that its heartbeat has stopped. Network checks alone do not start HA</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
 </globalConfig>
