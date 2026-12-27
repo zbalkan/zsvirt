@@ -57,6 +57,9 @@ public class HostGlobalConfig {
     public static GlobalConfig SYNC_HOST_HW_MONITOR_INTERVAL = new GlobalConfig(CATEGORY, "sync.host.hw.monitor.interval");
 
     @GlobalConfigValidation
+    public static GlobalConfig DELETION_CHECK_HOST_OFF = new GlobalConfig(CATEGORY, "deletion.checkHostOff");
+
+    @GlobalConfigValidation
     @GlobalConfigDef(type = String.class, defaultValue = "10501:10999", description = "nbd port range")
     public static GlobalConfig NBD_PORT_RANGE = new GlobalConfig(CATEGORY, "nbd.port.range");
 }
