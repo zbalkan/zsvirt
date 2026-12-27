@@ -107,6 +107,9 @@ public class HostSystemTags {
     public static String BMC_VERSION_TOKEN = "bmcVersion";
     public static SystemTag BMC_VERSION = new SystemTag(String.format("bmcVersion::{%s}", BMC_VERSION_TOKEN), HostVO.class);
 
+    public static final String BMC_GUID_TOKEN = "bmcGuid";
+    public static SystemTag BMC_GUID = new SystemTag(String.format("bmcGuid::{%s}", BMC_GUID_TOKEN), HostVO.class);
+
     public static String UPTIME_TOKEN = "uptime";
     public static SystemTag UPTIME = new SystemTag(String.format("uptime::{%s}", UPTIME_TOKEN), HostVO.class);
 
