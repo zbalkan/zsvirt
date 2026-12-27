@@ -2,7 +2,7 @@ name: Simulator cases
 
 on:
   push:
-    branches: ["ci/**"]
+    branches: ["ci/combined-manager-followups"]
   pull_request:
     branches: ["testing"]
 
@@ -55,7 +55,7 @@ jobs:
         run: sudo mkdir -p /var/lib/zstack && sudo chown -R "$USER" /var/lib/zstack
       - name: Run cases
         env:
-          RELATED: VmGCCase GracefulStopHostCleanupCase VmStateSyncWithGCCase KvmHostPowerCase HaOnDownHostCase HaNeverStopCase KvmFencerReportCase
+          RELATED: StopVmGCAfterVmMovedCase RequireConfirmedStopCase HaRequireStopProofCase HaStorageEvidenceCase DeleteUnreachableHostCase HaPowerOffDeadHostCase VmSurvivedFencerReportCase DeletePoweredOffHostCase HaMultipleDisconnectedHostsCase SharedBlockTimeoutResponseCase LocalBmcGuidFactCase VmGCCase GracefulStopHostCleanupCase VmStateSyncWithGCCase KvmHostPowerCase HaOnDownHostCase HaNeverStopCase KvmFencerReportCase
         run: |
           failed=0
           # cases added or changed here, then a fixed set of related cases
