@@ -1,0 +1,18 @@
+name: Storage lab
+on:
+  push:
+    branches: ["ci/storage-lab"]
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        hook: ["none", "block"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lvm2 lvm2-lockd sanlock dmsetup > /dev/null
+      - run: sudo bash lab/lease-loss.sh ${{ matrix.hook }}
