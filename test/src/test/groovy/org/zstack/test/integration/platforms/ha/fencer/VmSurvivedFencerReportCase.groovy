@@ -7,6 +7,7 @@ import org.zstack.ha.entity.HaCommands
 import org.zstack.ha.header.VmHaCanonicalEvents
 import org.zstack.header.rest.RESTConstant
 import org.zstack.header.rest.RESTFacade
+import org.zstack.header.rest.SyncHttpCallHandler
 import org.zstack.kvm.KVMAgentCommands
 import org.zstack.sdk.HostInventory
 import org.zstack.sdk.VmInstanceInventory
@@ -49,6 +50,7 @@ class VmSurvivedFencerReportCase extends SubCase {
             cmd.vmUuids = [vm.uuid]
 
             RESTFacade rest = bean(RESTFacade.class)
+            checkHandlerLifecycle(rest)
             String url = UriComponentsBuilder.fromHttpUrl(rest.getBaseUrl()).path(RESTConstant.COMMAND_CHANNEL_PATH).build().toUriString()
             rest.syncJsonPost(url, JSONObjectUtil.toJsonString(cmd),
                     [(RESTConstant.COMMAND_PATH): HaCommands.ReportVmSurvivedFencerCmd.PATH], KVMAgentCommands.AgentResponse.class)
@@ -59,6 +61,24 @@ class VmSurvivedFencerReportCase extends SubCase {
                 assert events[0].vmUuids == vm.uuid
                 assert events[0].primaryStorageUuid == cmd.primaryStorageUuid
             }
+        }
+    }
+
+    void checkHandlerLifecycle(RESTFacade rest) {
+        String path = "/test/handler-lifecycle-" + UUID.randomUUID().toString()
+        SyncHttpCallHandler<String> first = { String cmd -> null } as SyncHttpCallHandler
+        SyncHttpCallHandler<String> second = { String cmd -> null } as SyncHttpCallHandler
+        rest.registerSyncHttpCallHandler(path, String.class, first)
+        try {
+            assert !rest.unregisterSyncHttpCallHandler(path, second)
+            assert rest.unregisterSyncHttpCallHandler(path, first)
+            assert !rest.unregisterSyncHttpCallHandler(path, first)
+            rest.registerSyncHttpCallHandler(path, String.class, second)
+            assert !rest.unregisterSyncHttpCallHandler(path, first)
+            assert rest.unregisterSyncHttpCallHandler(path, second)
+        } finally {
+            rest.unregisterSyncHttpCallHandler(path, first)
+            rest.unregisterSyncHttpCallHandler(path, second)
         }
     }
 
