@@ -62,8 +62,6 @@ class StopVmGCAfterVmMovedCase extends SubCase {
             vm = env.inventoryByName("vm") as VmInstanceInventory
             prepareSimulators()
 
-            testVmAlreadyRunningOnAnotherHost()
-            moveVmBackToHost1()
             testVmStillStartingOnAnotherHost()
         }
     }

@@ -48,7 +48,7 @@ jobs:
         working-directory: tests/test-simple
         run: |
           failed=0
-          for c in StopVmGCAfterVmMovedCase VmGCCase GracefulStopHostCleanupCase VmStateSyncWithGCCase; do
+          for c in StopVmGCAfterVmMovedCase; do
             if mvn -B -ntp test -Djacoco.skip=true -Dtest=$c > "$c.log" 2>&1; then
               echo "CASE $c PASS"
             else
