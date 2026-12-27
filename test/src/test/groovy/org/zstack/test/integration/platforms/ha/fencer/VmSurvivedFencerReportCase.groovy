@@ -1,0 +1,69 @@
+package org.zstack.test.integration.platforms.ha.fencer
+
+import org.springframework.web.util.UriComponentsBuilder
+import org.zstack.core.cloudbus.EventCallback
+import org.zstack.core.cloudbus.EventFacade
+import org.zstack.ha.entity.HaCommands
+import org.zstack.ha.header.VmHaCanonicalEvents
+import org.zstack.header.rest.RESTConstant
+import org.zstack.header.rest.RESTFacade
+import org.zstack.kvm.KVMAgentCommands
+import org.zstack.sdk.HostInventory
+import org.zstack.sdk.VmInstanceInventory
+import org.zstack.test.integration.ZStackTest
+import org.zstack.test.integration.platforms.ha.HaTest
+import org.zstack.testlib.EnvSpec
+import org.zstack.testlib.SubCase
+import org.zstack.utils.gson.JSONObjectUtil
+
+class VmSurvivedFencerReportCase extends SubCase {
+    EnvSpec env
+
+    @Override
+    void setup() {
+        useSpring(ZStackTest.springSpec)
+    }
+
+    @Override
+    void environment() {
+        env = HaTest.normal()
+    }
+
+    @Override
+    void test() {
+        env.create {
+            HostInventory host = env.inventoryByName("kvm1") as HostInventory
+            VmInstanceInventory vm = env.inventoryByName("vm") as VmInstanceInventory
+
+            List<VmHaCanonicalEvents.VMHaSelfFencerTriggeredData> events = Collections.synchronizedList([])
+            bean(EventFacade.class).on(VmHaCanonicalEvents.VM_SURVIVED_FENCER_PATH, new EventCallback() {
+                @Override
+                protected void run(Map tokens, Object data) {
+                    events.add(data as VmHaCanonicalEvents.VMHaSelfFencerTriggeredData)
+                }
+            })
+
+            def cmd = new HaCommands.ReportVmSurvivedFencerCmd()
+            cmd.hostUuid = host.uuid
+            cmd.primaryStorageUuid = vm.allVolumes[0].primaryStorageUuid
+            cmd.vmUuids = [vm.uuid]
+
+            RESTFacade rest = bean(RESTFacade.class)
+            String url = UriComponentsBuilder.fromHttpUrl(rest.getBaseUrl()).path(RESTConstant.COMMAND_CHANNEL_PATH).build().toUriString()
+            rest.syncJsonPost(url, JSONObjectUtil.toJsonString(cmd),
+                    [(RESTConstant.COMMAND_PATH): HaCommands.ReportVmSurvivedFencerCmd.PATH], KVMAgentCommands.AgentResponse.class)
+
+            retryInSecs {
+                assert events.size() == 1
+                assert events[0].hostUuid == host.uuid
+                assert events[0].vmUuids == vm.uuid
+                assert events[0].primaryStorageUuid == cmd.primaryStorageUuid
+            }
+        }
+    }
+
+    @Override
+    void clean() {
+        env.delete()
+    }
+}
