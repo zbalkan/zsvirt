@@ -15,12 +15,17 @@ dmsetup create san --table "0 $SIZE linear $LOOP 0"
 systemctl stop sanlock wdmd lvmlockd 2>/dev/null; pkill -9 sanlock; pkill -9 lvmlockd
 mkdir -p /run/sanlock /run/lvm
 cat > /usr/local/bin/lab-block <<'B'
-#!/usr/bin/env bash
-# called by lvmlockd with the VG name
-for lv in $(dmsetup ls --target linear | awk '{print $1}' | grep "^$1-" | grep -v lvmlock); do
-  dmsetup wipe_table --noflush --nolockfs "$lv" 2>/dev/null || dmsetup wipe_table "$lv"
-  logger -t lab-block "blocked $lv"; echo "$(date +%T) blocked $lv" >> /tmp/blocked
+#!/bin/bash
+# $1: VG name. Must not access the storage, which is not available at this point.
+# lvmlockctl drops the lock of the VG if this succeeds, so report any volume that is not blocked.
+vg=${1//-/--}
+failed=0
+maps=$(dmsetup ls) || exit 1
+for lv in $(echo "$maps" | awk '{print $1}' | grep "^${vg}-" | grep -v "^${vg}-lvmlock$"); do
+    timeout -s SIGKILL 10 dmsetup wipe_table --noflush --nolockfs "$lv" || failed=1
+    logger -t zstack-block-vg "block $lv after the lease of $1 was lost, failed: $failed"
 done
+exit $failed
 B
 chmod +x /usr/local/bin/lab-block; : > /tmp/blocked
 CFG='global { use_lvmlockd = 1 }
@@ -56,7 +61,7 @@ say "value on the array: $(on_disk)"
 say "storage lost"; dmsetup suspend --noflush --nolockfs san; dmsetup load san --table "0 $SIZE error"; dmsetup resume san
 T0=$(date +%s); while [ $(( $(date +%s) - T0 )) -lt $((IO*8+45)) ]; do sleep 5; done
 say "after $((IO*8+45)) s, longer than the $((IO*8)) s after which another host may take the lock"
-say "hook log: $(tr '\n' ';' < /tmp/blocked)"; say "lvmlockctl: $(lvmlockctl -i 2>&1 | grep -E '^VG|LK LV|info' | head -5 | tr '\n' ';')"
+say "hook log: $(journalctl -t zstack-block-vg -o short --no-pager 2>/dev/null | tail -3 | tr '\n' ';')"; say "lvmlockctl: $(lvmlockctl -i 2>&1 | grep -E '^VG|LK LV|info' | head -5 | tr '\n' ';')"
 grep -hE "lvmlockctl|kill" /var/log/sanlock.log | tail -5
 say "LV table: $(dmsetup table $VG-vol)"
 
@@ -68,9 +73,9 @@ mkdir -p /run/sanlockB; export SANLOCK_RUN_DIR=/run/sanlockB
 sanlock daemon -w 0 -h 0 -l 0 -U root -G root -e hostB
 sleep 1; sanlock client add_lockspace -s lvm_$VG:2:/dev/mapper/lockB:0 -o $IO; say "host B joined: rc=$?"
 T1=$(date +%s); GOT=no
-while [ $(( $(date +%s) - T1 )) -lt 120 ]; do
+while [ $(( $(date +%s) - T1 )) -lt 240 ]; do
   sanlock client command -r "lvm_$VG:$RID:/dev/mapper/lockB:$((10#$ROFF))" -c /bin/sleep 600 >/tmp/b.out 2>&1 & sleep 5
-  sanlock client status | grep -q '^r ' && { GOT=yes; break; }
+  sanlock client status | grep '^r ' | grep -qv ADD && { GOT=yes; break; }
 done
 say "host B owns the volume lock: $GOT"
 [ $GOT = yes ] && printf 'DATA-OF-HOST-B..' | dd of=/dev/mapper/volB bs=4096 count=1 conv=sync oflag=direct 2>/dev/null
