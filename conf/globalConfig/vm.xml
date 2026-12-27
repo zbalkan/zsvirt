@@ -438,4 +438,11 @@
 		<defaultValue>1</defaultValue>
 	</config>
 
+    <config>
+        <category>vm</category>
+        <name>start.requireConfirmedStop</name>
+        <description>If true, refuse to start a VM while an earlier stop of it is still queued for an unreachable host</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
 </globalConfig>

@@ -32,6 +32,10 @@ public class StopVmGC extends EventBasedGarbageCollector {
     @GC
     public String stopType;
 
+    public static String getGCNamePrefix(String vmUuid) {
+        return String.format("gc-stop-vm-%s-", vmUuid);
+    }
+
     @Override
     protected void triggerNow(GCCompletion completion) {
         if (!dbf.isExist(hostUuid, HostVO.class)) {

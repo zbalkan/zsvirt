@@ -187,4 +187,7 @@ public class VmGlobalConfig {
 
     @GlobalConfigValidation(min = 0, max = 31)
     public static GlobalConfig VM_METADATA_MAINTENANCE_CONTENT_DRIFT_BATCH_SLEEP_SEC = new GlobalConfig(CATEGORY, "vm.metadata.maintenance.contentDriftBatchSleepSec");
+
+    @GlobalConfigValidation
+    public static GlobalConfig VM_START_REQUIRE_CONFIRMED_STOP = new GlobalConfig(CATEGORY, "start.requireConfirmedStop");
 }
