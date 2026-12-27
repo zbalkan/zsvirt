@@ -783,6 +783,7 @@ public class KVMAgentCommands {
         private String biosVersion;
         private String biosReleaseDate;
         private String bmcVersion;
+        private String bmcGuid;
         private String uptime;
         private String memorySlotsMaximum;
         private String cpuCache;
@@ -1016,6 +1017,22 @@ public class KVMAgentCommands {
 
         public void setBmcVersion(String bmcVersion) {
             this.bmcVersion = bmcVersion;
+        }
+
+        public String getBmcGuid() {
+            if (bmcGuid == null || !bmcGuid.matches("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
+                return "unknown";
+            }
+            String normalized = bmcGuid.toLowerCase(Locale.ROOT);
+            if ("00000000-0000-0000-0000-000000000000".equals(normalized)
+                    || "ffffffff-ffff-ffff-ffff-ffffffffffff".equals(normalized)) {
+                return "unknown";
+            }
+            return normalized;
+        }
+
+        public void setBmcGuid(String bmcGuid) {
+            this.bmcGuid = bmcGuid;
         }
 
         public String getUptime() {
