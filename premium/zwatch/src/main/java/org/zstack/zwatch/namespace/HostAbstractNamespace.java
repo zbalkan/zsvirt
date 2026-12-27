@@ -499,6 +499,10 @@ public abstract class HostAbstractNamespace extends AbstractNamespace {
             EventLabelNames.PrimaryStorageUuid,
             EventLabelNames.VmUuidsString, EventLabelNames.Reason
     );
+    public static final EventFamily VMHAVmSurvivedFencer = new EventFamily("VMHAVmSurvivedFencer", events,
+            EventLabelNames.PrimaryStorageUuid,
+            EventLabelNames.VmUuidsString, EventLabelNames.Reason
+    ).setEmergencyLevel(EventFamily.EmergencyLevel.Emergent);
     public static final EventFamily FaultMountPointOnHost = new EventFamily("FaultMountPointOnHost", events,
             EventLabelNames.FaultMountPoint
     ).setEmergencyLevel(EventFamily.EmergencyLevel.Emergent);

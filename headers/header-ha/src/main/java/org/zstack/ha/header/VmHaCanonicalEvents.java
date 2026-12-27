@@ -9,6 +9,7 @@ import org.zstack.header.message.NeedJsonSchema;
 public class VmHaCanonicalEvents {
     public static final String VM_HA_HOST_SELF_FENCER_TRIGGERED_PATH = "/vmha/selffencertriggered";
     public static final String VM_HA_STARTED_PATH = "/vmha/started";
+    public static final String VM_SURVIVED_FENCER_PATH = "/vmha/vmsurvivedfencer";
 
     @NeedJsonSchema
     public static class VMHaSelfFencerTriggeredData {

@@ -72,6 +72,10 @@ class HostNamespaceEvent {
             return new EventFamily.Event(data.hostUuid, data.primaryStorageUuid, data.vmUuids, data.reason)
         }
 
+        HostNamespace.VMHAVmSurvivedFencer.onCanonicalEvent(VmHaCanonicalEvents.VM_SURVIVED_FENCER_PATH) { VmHaCanonicalEvents.VMHaSelfFencerTriggeredData data ->
+            return new EventFamily.Event(data.hostUuid, data.primaryStorageUuid, data.vmUuids, data.reason)
+        }
+
         HostNamespace.FaultMountPointOnHost.onCanonicalEvent(HostCanonicalEvents.HOST_CHECK_MOUNT_FAULT) { HostCanonicalEvents.HostMountData data ->
             return new EventFamily.Event(data.hostUuid, data.details)
         }
