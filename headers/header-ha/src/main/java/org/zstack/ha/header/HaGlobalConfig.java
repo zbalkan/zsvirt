@@ -68,4 +68,7 @@ public class HaGlobalConfig {
 
     @GlobalConfigValidation
     public static GlobalConfig REQUIRE_STOP_PROOF = new GlobalConfig(CATEGORY, "vm.start.requireStopProof");
+
+    @GlobalConfigValidation
+    public static GlobalConfig POWER_OFF_DEAD_HOST = new GlobalConfig(CATEGORY, "host.powerOffWhenDead");
 }
