@@ -6,6 +6,7 @@ import org.zstack.header.HasThreadContext;
 import org.zstack.header.agent.CancelCommand;
 import org.zstack.header.core.validation.Validation;
 import org.zstack.header.host.BlockDevices;
+import org.zstack.header.host.BmcIdentity;
 import org.zstack.header.host.HostNUMANode;
 import org.zstack.header.host.Sensor;
 import org.zstack.header.host.VmNicRedirectConfig;
@@ -1020,15 +1021,7 @@ public class KVMAgentCommands {
         }
 
         public String getBmcGuid() {
-            if (bmcGuid == null || !bmcGuid.matches("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
-                return "unknown";
-            }
-            String normalized = bmcGuid.toLowerCase(Locale.ROOT);
-            if ("00000000-0000-0000-0000-000000000000".equals(normalized)
-                    || "ffffffff-ffff-ffff-ffff-ffffffffffff".equals(normalized)) {
-                return "unknown";
-            }
-            return normalized;
+            return BmcIdentity.normalize(bmcGuid);
         }
 
         public void setBmcGuid(String bmcGuid) {
