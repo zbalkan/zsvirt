@@ -76,8 +76,6 @@ public class StopVmGC extends EventBasedGarbageCollector {
                 ChangeVmStateMsg cmsg = new ChangeVmStateMsg();
                 cmsg.setVmInstanceUuid(inventory.getUuid());
                 cmsg.setStateEvent(VmInstanceStateEvent.stopped.toString());
-                // the VM may have been started on another host while this job was waiting
-                cmsg.setHostUuid(hostUuid);
                 bus.makeTargetServiceIdByResourceUuid(cmsg, VmInstanceConstant.SERVICE_ID, inventory.getUuid());
                 bus.send(cmsg, new CloudBusCallBack(trigger) {
                     @Override

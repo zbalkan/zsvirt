@@ -3033,13 +3033,6 @@ public class VmInstanceBase extends AbstractVmInstance {
                     return;
                 }
 
-                if (msg.getHostUuid() != null && self.getHostUuid() != null && !msg.getHostUuid().equals(self.getHostUuid())) {
-                    logger.debug(String.format("vm[uuid:%s] is on host[uuid:%s] now, ignore state event[%s] for host[uuid:%s]",
-                            self.getUuid(), self.getHostUuid(), msg.getStateEvent(), msg.getHostUuid()));
-                    chain.next();
-                    return;
-                }
-
                 changeVmStateInDb(VmInstanceStateEvent.valueOf(msg.getStateEvent()));
                 chain.next();
             }
