@@ -162,6 +162,7 @@ public class SharedBlockKvmCommands {
         public String hostId;
         public String vgLvmUuid;
         public String hostUuid;
+        public Long runningWatchdogFireTimeout;
     }
 
     public static class TakeoverCmd extends AgentCmd {
