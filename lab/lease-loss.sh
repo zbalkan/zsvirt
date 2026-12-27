@@ -59,8 +59,27 @@ say "after $((IO*8+45)) s, longer than the $((IO*8)) s after which another host 
 say "hook log: $(tr '\n' ';' < /tmp/blocked)"; say "lvmlockctl: $(lvmlockctl -i 2>&1 | grep -E '^VG|LK LV|info' | head -5 | tr '\n' ';')"
 grep -hE "lvmlockctl|kill" /var/log/sanlock.log | tail -5
 say "LV table: $(dmsetup table $VG-vol)"
+
+# Second host: its own path to the array, its own sanlock daemon.
+read -r _ LSZ _ _ LOFF < <(dmsetup table $VG-lvmlock); dmsetup create lockB --table "0 $LSZ linear $LOOP $LOFF"
+read -r VOFF VSZ < <(echo "$((OFF*8)) 204800"); dmsetup create volB --table "0 $VSZ linear $LOOP $VOFF"
+RES=$(sanlock direct dump /dev/mapper/lockB 2>/dev/null | awk '$2=="lvm_labvg" && length($3)>30 {print $1":"$3; exit}'); ROFF=${RES%%:*}; RID=${RES#*:}
+mkdir -p /run/sanlockB; export SANLOCK_RUN_DIR=/run/sanlockB
+sanlock daemon -w 0 -h 0 -l 0 -U root -G root -e hostB
+sleep 1; sanlock client add_lockspace -s lvm_$VG:2:/dev/mapper/lockB:0 -o $IO; say "host B joined: rc=$?"
+T1=$(date +%s); GOT=no
+while [ $(( $(date +%s) - T1 )) -lt 120 ]; do
+  sanlock client command -r "lvm_$VG:$RID:/dev/mapper/lockB:$((10#$ROFF))" -c /bin/sleep 600 >/tmp/b.out 2>&1 & sleep 5
+  sanlock client status | grep -q '^r ' && { GOT=yes; break; }
+done
+say "host B owns the volume lock: $GOT"
+[ $GOT = yes ] && printf 'DATA-OF-HOST-B..' | dd of=/dev/mapper/volB bs=4096 count=1 conv=sync oflag=direct 2>/dev/null
+unset SANLOCK_RUN_DIR
+say "written by host B: $(dd if=/dev/mapper/volB bs=4096 count=1 iflag=direct 2>/dev/null | head -c 16)"
+
 dmsetup suspend --noflush --nolockfs san; dmsetup load san --table "0 $SIZE linear $LOOP 0"; dmsetup resume san
-A=$(on_disk); say "storage back, value on the array: $A"; sleep 6; B=$(on_disk); say "6 s later:                          $B"
-say "writer now: $(cut -d' ' -f2- /tmp/writer), process alive: $(kill -0 $W 2>/dev/null && echo yes || echo no)"
-if [ "$A" != "$B" ]; then say "RESULT old writer CAN write after its lease expired"; else say "RESULT old writer is BLOCKED"; fi
-kill -9 $W
+say "storage of host A is back"; sleep 6
+NOW=$(dd if=/dev/mapper/volB bs=4096 count=1 iflag=direct 2>/dev/null | head -c 16)
+say "host B reads its volume: $NOW"; say "old writer on host A: $(cut -d' ' -f2- /tmp/writer), process alive: $(kill -0 $W 2>/dev/null && echo yes || echo no)"
+if [ $GOT != yes ]; then say "RESULT inconclusive"; elif [ "$NOW" = "DATA-OF-HOST-B.." ]; then say "RESULT data of host B is intact"; else say "RESULT data of host B was OVERWRITTEN by host A"; fi
+kill -9 $W; pkill -9 sleep; true
