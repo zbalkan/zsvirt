@@ -334,6 +334,9 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
         httpCall(SharedBlockKvmCommands.CONNECT_PATH, hostUuid, cmd, true, SharedBlockKvmCommands.ConnectRsp.class, new ReturnValueCompletion<SharedBlockKvmCommands.ConnectRsp>(completion) {
             @Override
             public void success(SharedBlockKvmCommands.ConnectRsp rsp) {
+                logger.debug(String.format("shared block storage[uuid:%s] host[uuid:%s] running watchdog timeout: %s",
+                        primaryStorageUuid, hostUuid, rsp.runningWatchdogFireTimeout == null
+                                ? "unknown" : rsp.runningWatchdogFireTimeout + "s"));
                 changeSharedBlockGroupPrimaryStorageHostRefStatus(primaryStorageUuid, hostUuid, PrimaryStorageHostStatus.Connected);
 
                 if (SharedBlockSystemTags.SHARED_BLOCK_FORCE_WIPE.hasTag(primaryStorageUuid)) {
