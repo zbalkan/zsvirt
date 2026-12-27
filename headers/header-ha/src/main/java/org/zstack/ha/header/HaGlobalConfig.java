@@ -65,4 +65,7 @@ public class HaGlobalConfig {
     @GlobalConfigValidation(min = 1)
     public static GlobalConfig HA_SYNC_SELF_FENCER_INTERVAL = new GlobalConfig(CATEGORY, "selfFencer.sync.interval");
 
+
+    @GlobalConfigValidation
+    public static GlobalConfig REQUIRE_STOP_PROOF = new GlobalConfig(CATEGORY, "vm.start.requireStopProof");
 }
