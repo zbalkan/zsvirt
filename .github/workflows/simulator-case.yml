@@ -33,6 +33,10 @@ jobs:
           distribution: temurin
           java-version: "8"
           cache: maven
+      - name: Use Maven 3.9 (newer versions reject duplicate POM entries)
+        run: |
+          curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-3.9.11/bin" >> "$GITHUB_PATH"
       - name: Configure database
         run: |
           mysql -h127.0.0.1 -P3307 -uroot -e "set global sql_mode='NO_ENGINE_SUBSTITUTION'; set global character_set_server=utf8; set global collation_server=utf8_general_ci; set global max_connections=1000;"
