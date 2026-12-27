@@ -61,6 +61,7 @@ jobs:
             else
               failed=1; echo "CASE $c FAIL"
               grep -nE -A14 "AssertionError|Assertion failed|Unable to deploy|COMPILATION ERROR|Caused by" "$c.log" | cut -c1-240 | head -60
+              echo "--- last lines"; grep -vE "^\s*$|DEBUG|TRACE" "$c.log" | tail -40 | cut -c1-400
             fi
           done
           exit $failed

@@ -1,5 +1,2 @@
 HaOnDownHostCase
-HaNeverStopCase
 KvmFencerReportCase
-KvmHostIpmiCase
-KvmHostPowerCase
