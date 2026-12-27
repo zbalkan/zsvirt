@@ -45,21 +45,22 @@ jobs:
         run: |
           mysql -h127.0.0.1 -P3307 -uroot -pthrowaway -e "set global sql_mode='NO_ENGINE_SUBSTITUTION'; set global character_set_server=utf8; set global collation_server=utf8_general_ci; set global max_connections=1000;"
       - name: Point tests at the database container
-        run: sed -i 's#^DB.url=.*#DB.url=jdbc:mysql://localhost:3307/#; s#^DB.password=.*#DB.password=throwaway#' tests/test-simple/src/test/resources/zstack.properties
+        run: |
+          for f in $(git ls-files 'test/src/test/resources/zstack.properties' 'tests/test-simple/src/test/resources/zstack.properties'); do
+            sed -i 's#^DB.url=.*#DB.url=jdbc:mysql://localhost:3307/#; s#^DB.password=.*#DB.password=throwaway#' "$f"
+          done
       - name: Build
-        run: mvn -B -ntp -T2 -pl tests/test-simple -am -DskipTests -Djacoco.skip=true install
+        run: mvn -B -ntp -T2 -pl test,tests/test-simple -am -DskipTests -Djacoco.skip=true install
       - name: Run cases
-        working-directory: tests/test-simple
         run: |
           failed=0
-          # cases added or changed here, then a fixed set of related cases
-          changed=$(git diff --name-only --diff-filter=AM HEAD^1 HEAD -- . | sed -n 's#.*/\([A-Za-z0-9]*Case\)\.groovy$#\1#p')
-          for c in $(printf '%s\n' $changed VmGCCase GracefulStopHostCleanupCase VmStateSyncWithGCCase | awk '!seen[$0]++'); do
-            if mvn -B -ntp test -Djacoco.skip=true -Dtest=$c > "$c.log" 2>&1; then
+          for c in ${CASES:-$(cat .github/cases.txt)}; do
+            f=$(git ls-files "*/$c.groovy" "*/$c.java" | head -1); m=${f%%/src/*}
+            if (cd "$m" && mvn -B -ntp test -Djacoco.skip=true -Dtest="$c") > "$c.log" 2>&1; then
               echo "CASE $c PASS"
             else
               failed=1; echo "CASE $c FAIL"
-              grep -nE -A14 "AssertionError|Assertion failed|Unable to deploy|COMPILATION ERROR" "$c.log" | cut -c1-240 | head -60
+              grep -nE -A14 "AssertionError|Assertion failed|Unable to deploy|COMPILATION ERROR|Caused by" "$c.log" | cut -c1-240 | head -60
             fi
           done
           exit $failed
