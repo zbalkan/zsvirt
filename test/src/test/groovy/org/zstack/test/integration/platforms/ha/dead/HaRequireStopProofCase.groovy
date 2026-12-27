@@ -5,9 +5,12 @@ import org.zstack.compute.host.HostGlobalConfig
 import org.zstack.compute.host.HostIpmiPowerExecutor
 import org.zstack.core.cloudbus.CloudBus
 import org.zstack.core.db.SQL
+import org.zstack.ha.HaStopProofChecker
 import org.zstack.ha.header.HaGlobalConfig
 import org.zstack.ha.vmboot.HaStartVmJudgers
 import org.zstack.header.Constants
+import org.zstack.header.core.Completion
+import org.zstack.header.errorcode.ErrorCode
 import org.zstack.header.host.HostPowerStatus
 import org.zstack.header.host.HostStatus
 import org.zstack.header.host.HostVO
@@ -94,6 +97,7 @@ class HaRequireStopProofCase extends SubCase {
 
             testStartWithoutProofByDefault()
             HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
+            testMissingVmRecord()
             testConnectedHostStillRunsVm()
             testHostUnreachable()
             testHostPoweredOff()
@@ -117,6 +121,25 @@ class HaRequireStopProofCase extends SubCase {
             uuid = vm.uuid
             hostUuid = host1.uuid
         }
+    }
+
+    void testMissingVmRecord() {
+        String missingUuid = UUID.randomUUID().toString().replace("-", "")
+        List<ErrorCode> errors = []
+        bean(HaStopProofChecker.class).beforeHaStartVmInstance(missingUuid, HaStartVmJudgers.GeneralJudger.class.name,
+                [], new Completion(null) {
+            @Override
+            void success() {
+                assert false: "missing VM record must not be accepted"
+            }
+
+            @Override
+            void fail(ErrorCode error) {
+                errors.add(error)
+            }
+        })
+        assert errors.size() == 1
+        assert errors[0] != null
     }
 
     void testConnectedHostStillRunsVm() {
