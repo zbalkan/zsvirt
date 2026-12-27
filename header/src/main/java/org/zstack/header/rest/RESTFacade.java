@@ -80,6 +80,11 @@ public interface RESTFacade {
 
     <T> void registerSyncHttpCallHandler(String path, Class<T> objectType, SyncHttpCallHandler<T> handler);
 
+    /** Remove the registration only if it still belongs to this handler. */
+    default boolean unregisterSyncHttpCallHandler(String path, SyncHttpCallHandler<?> handler) {
+        return false;
+    }
+
     /**
      * in location of API message reply body
      */
