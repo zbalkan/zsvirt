@@ -43,6 +43,11 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
         }
 
         VmInstanceVO vm = dbf.findByUuid(vmUuid, VmInstanceVO.class);
+        if (vm == null) {
+            completion.fail(operr("HA cannot start the VM[uuid:%s], because its record no longer exists", vmUuid));
+            return;
+        }
+
         if (vm.getState() == VmInstanceState.Stopped && vm.getHostUuid() == null) {
             completion.success();
             return;
@@ -67,7 +72,8 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
         bus.send(msg, new CloudBusCallBack(completion) {
             @Override
             public void run(MessageReply reply) {
-                String state = reply.isSuccess() ? ((CheckVmStateOnHypervisorReply) reply).getStates().get(vmUuid) : null;
+                CheckVmStateOnHypervisorReply stateReply = reply.isSuccess() ? (CheckVmStateOnHypervisorReply) reply : null;
+                String state = stateReply != null && stateReply.getStates() != null ? stateReply.getStates().get(vmUuid) : null;
                 if (VmInstanceState.Stopped.toString().equals(state)) {
                     completion.success();
                 } else if (state != null) {
