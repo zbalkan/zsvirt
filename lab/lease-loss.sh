@@ -72,11 +72,12 @@ RES=$(sanlock direct dump /dev/mapper/lockB 2>/dev/null | awk '$2=="lvm_labvg" &
 mkdir -p /run/sanlockB; export SANLOCK_RUN_DIR=/run/sanlockB
 sanlock daemon -w 0 -h 0 -l 0 -U root -G root -e hostB
 sleep 1; sanlock client add_lockspace -s lvm_$VG:2:/dev/mapper/lockB:0 -o $IO; say "host B joined: rc=$?"
-T1=$(date +%s); GOT=no
-while [ $(( $(date +%s) - T1 )) -lt 240 ]; do
-  sanlock client command -r "lvm_$VG:$RID:/dev/mapper/lockB:$((10#$ROFF))" -c /bin/sleep 600 >/tmp/b.out 2>&1 & sleep 5
-  sanlock client status | grep '^r ' | grep -qv ADD && { GOT=yes; break; }
+T1=$(date +%s); GOT=no; say "lease of the volume: id=$RID offset=$ROFF"
+while [ $(( $(date +%s) - T1 )) -lt 300 ] && [ $GOT = no ]; do
+  sanlock client command -r "lvm_$VG:$RID:/dev/mapper/lockB:$((10#$ROFF))" -c /bin/sleep 900 >/tmp/b.out 2>&1 & C=$!
+  while kill -0 $C 2>/dev/null; do sleep 1; sanlock client status | grep '^r ' | grep -qv ADD && { GOT=yes; break; }; done
 done
+say "$(( $(date +%s) - T0 )) s after the failure"; [ $GOT = yes ] || { tail -3 /tmp/b.out; sanlock client log_dump | tail -8; }
 say "host B owns the volume lock: $GOT"
 [ $GOT = yes ] && printf 'DATA-OF-HOST-B..' | dd of=/dev/mapper/volB bs=4096 count=1 conv=sync oflag=direct 2>/dev/null
 unset SANLOCK_RUN_DIR
