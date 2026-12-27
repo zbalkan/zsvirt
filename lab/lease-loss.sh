@@ -42,6 +42,8 @@ vgcreate --shared $VG /dev/mapper/san; vgchange --lock-start $VG
 for i in $(seq 40); do lvcreate -y -an -L 100M -n vol $VG >/dev/null 2>&1 && break; sleep 2; done
 lvchange -aey $VG/vol && say "LV active: $(lvs --noheadings -o lv_name,lv_active $VG 2>/dev/null | xargs)"
 sanlock client status
+IFS=: read -r _ RID _ ROFF _ < <(sanlock client status | grep '^r ' | grep -v ADD | head -1 | cut -d' ' -f2)
+say "lease of the volume: id=$RID offset=$ROFF"
 
 # stands for a VM process that cannot be killed: it retries for ever
 python3 - <<'P' &
@@ -68,11 +70,11 @@ say "LV table: $(dmsetup table $VG-vol)"
 # Second host: its own path to the array, its own sanlock daemon.
 read -r _ LSZ _ _ LOFF < <(dmsetup table $VG-lvmlock); dmsetup create lockB --table "0 $LSZ linear $LOOP $LOFF"
 read -r VOFF VSZ < <(echo "$((OFF*8)) 204800"); dmsetup create volB --table "0 $VSZ linear $LOOP $VOFF"
-RES=$(sanlock direct dump /dev/mapper/lockB 2>/dev/null | awk '$2=="lvm_labvg" && length($3)>30 {print $1":"$3; exit}'); ROFF=${RES%%:*}; RID=${RES#*:}
+# volume lease was read before the failure
 mkdir -p /run/sanlockB; export SANLOCK_RUN_DIR=/run/sanlockB
 sanlock daemon -w 0 -h 0 -l 0 -U root -G root -e hostB
 sleep 1; sanlock client add_lockspace -s lvm_$VG:2:/dev/mapper/lockB:0 -o $IO; say "host B joined: rc=$?"
-T1=$(date +%s); GOT=no; say "lease of the volume: id=$RID offset=$ROFF"
+T1=$(date +%s); GOT=no;
 while [ $(( $(date +%s) - T1 )) -lt 300 ] && [ $GOT = no ]; do
   sanlock client command -r "lvm_$VG:$RID:/dev/mapper/lockB:$((10#$ROFF))" -c /bin/sleep 900 >/tmp/b.out 2>&1 & C=$!
   while kill -0 $C 2>/dev/null; do sleep 1; sanlock client status | grep '^r ' | grep -qv ADD && { GOT=yes; break; }; done
