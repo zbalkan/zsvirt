@@ -83,6 +83,7 @@ public class HaManager extends AbstractService implements Component, HaCompletio
     private DatabaseFacade dbf;
     @Autowired
     private RESTFacade restf;
+    private SyncHttpCallHandler<HaCommands.ReportVmSurvivedFencerCmd> survivedFencerHandler;
     @Autowired
     private VmHaVOUpdater vmHAExecutor;
     @Autowired
@@ -138,7 +139,7 @@ public class HaManager extends AbstractService implements Component, HaCompletio
             return null;
         });
 
-        restf.registerSyncHttpCallHandler(HaCommands.ReportVmSurvivedFencerCmd.PATH, HaCommands.ReportVmSurvivedFencerCmd.class, cmd -> {
+        survivedFencerHandler = cmd -> {
             if (cmd.vmUuids == null || cmd.vmUuids.isEmpty()) {
                 return null;
             }
@@ -153,7 +154,9 @@ public class HaManager extends AbstractService implements Component, HaCompletio
             data.setReason("the VMs cannot be killed after the host lost its storage; power off the host before starting them elsewhere");
             evtf.fire(VmHaCanonicalEvents.VM_SURVIVED_FENCER_PATH, data);
             return null;
-        });
+        };
+        restf.registerSyncHttpCallHandler(HaCommands.ReportVmSurvivedFencerCmd.PATH,
+                HaCommands.ReportVmSurvivedFencerCmd.class, survivedFencerHandler);
 
         restf.registerSyncHttpCallHandler(KVMConstant.KVM_REQUEST_MAINTAIN_HOST, KVMAgentCommands.ReportHostMaintainCmd.class, cmd -> {
             ChangeHostStateMsg cmsg = new ChangeHostStateMsg();
@@ -476,6 +479,10 @@ public class HaManager extends AbstractService implements Component, HaCompletio
 
     @Override
     public boolean stop() {
+        if (survivedFencerHandler != null) {
+            restf.unregisterSyncHttpCallHandler(HaCommands.ReportVmSurvivedFencerCmd.PATH, survivedFencerHandler);
+            survivedFencerHandler = null;
+        }
         return true;
     }
 
