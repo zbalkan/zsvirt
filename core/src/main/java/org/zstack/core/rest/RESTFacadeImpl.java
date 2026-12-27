@@ -718,13 +718,7 @@ public class RESTFacadeImpl extends AbstractRESTFacade {
 
     @Override
     public <T> void registerSyncHttpCallHandler(String path, final Class<T> objectType, final SyncHttpCallHandler<T> handler) {
-        HttpCallHandlerWrapper wrapper = httpCallhandlers.get(path);
-        if (wrapper != null) {
-            throw new CloudRuntimeException(String.format("duplicate SyncHttpCallHandler[%s, %s] for the command path[%s]", wrapper.getHandler().getClass(),
-                    handler.getClass(), path));
-        }
-
-        wrapper = new HttpCallHandlerWrapper() {
+        HttpCallHandlerWrapper wrapper = new HttpCallHandlerWrapper() {
             @Override
             public String handle(HttpEntity<String> entity) {
                 T cmd = JSONObjectUtil.toObject(entity.getBody(), objectType);
@@ -737,7 +731,17 @@ public class RESTFacadeImpl extends AbstractRESTFacade {
             }
         };
 
-        httpCallhandlers.put(path, wrapper);
+        HttpCallHandlerWrapper existing = httpCallhandlers.putIfAbsent(path, wrapper);
+        if (existing != null) {
+            throw new CloudRuntimeException(String.format("duplicate SyncHttpCallHandler[%s, %s] for the command path[%s]", existing.getHandler().getClass(),
+                    handler.getClass(), path));
+        }
+    }
+
+    @Override
+    public boolean unregisterSyncHttpCallHandler(String path, SyncHttpCallHandler<?> handler) {
+        HttpCallHandlerWrapper wrapper = httpCallhandlers.get(path);
+        return wrapper != null && wrapper.getHandler() == handler && httpCallhandlers.remove(path, wrapper);
     }
 
     @Override
