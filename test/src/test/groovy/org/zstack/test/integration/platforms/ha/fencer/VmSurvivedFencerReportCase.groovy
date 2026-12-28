@@ -44,22 +44,24 @@ class VmSurvivedFencerReportCase extends SubCase {
                 }
             })
 
-            def cmd = new HaCommands.ReportVmSurvivedFencerCmd()
-            cmd.hostUuid = host.uuid
-            cmd.primaryStorageUuid = vm.allVolumes[0].primaryStorageUuid
-            cmd.vmUuids = [vm.uuid]
+            // Use the agent's wire field names rather than serialising the manager DTO.
+            String storageUuid = vm.allVolumes[0].primaryStorageUuid
+            def payload = [hostUuid: host.uuid, primaryStorageUuid: storageUuid, vmUuids: [vm.uuid]]
+            String commandPath = "/ha/events/vm-survived-fencer"
+            assert HaCommands.ReportVmSurvivedFencerCmd.PATH == commandPath
 
             RESTFacade rest = bean(RESTFacade.class)
             checkHandlerLifecycle(rest)
             String url = UriComponentsBuilder.fromHttpUrl(rest.getBaseUrl()).path(RESTConstant.COMMAND_CHANNEL_PATH).build().toUriString()
-            rest.syncJsonPost(url, JSONObjectUtil.toJsonString(cmd),
-                    [(RESTConstant.COMMAND_PATH): HaCommands.ReportVmSurvivedFencerCmd.PATH], KVMAgentCommands.AgentResponse.class)
+            rest.syncJsonPost(url, JSONObjectUtil.toJsonString(payload),
+                    [(RESTConstant.COMMAND_PATH): commandPath], KVMAgentCommands.AgentResponse.class)
 
             retryInSecs {
                 assert events.size() == 1
                 assert events[0].hostUuid == host.uuid
                 assert events[0].vmUuids == vm.uuid
-                assert events[0].primaryStorageUuid == cmd.primaryStorageUuid
+                assert events[0].primaryStorageUuid == storageUuid
+                assert events[0].reason != null && !events[0].reason.trim().isEmpty()
             }
         }
     }
