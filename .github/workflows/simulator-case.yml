@@ -2,7 +2,7 @@ name: Simulator cases
 
 on:
   push:
-    branches: ["ci/agent-manager-wire-contract"]
+    branches: ["ci/operational-evidence-followups"]
 
 permissions:
   contents: read
