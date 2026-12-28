@@ -1,5 +1,8 @@
 package org.zstack.test.integration.platforms.ha.fencer
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
 import org.springframework.web.util.UriComponentsBuilder
 import org.zstack.core.cloudbus.EventCallback
 import org.zstack.core.cloudbus.EventFacade
@@ -37,10 +40,12 @@ class VmSurvivedFencerReportCase extends SubCase {
             VmInstanceInventory vm = env.inventoryByName("vm") as VmInstanceInventory
 
             List<VmHaCanonicalEvents.VMHaSelfFencerTriggeredData> events = Collections.synchronizedList([])
+            CountDownLatch firstEvent = new CountDownLatch(1)
             bean(EventFacade.class).on(VmHaCanonicalEvents.VM_SURVIVED_FENCER_PATH, new EventCallback() {
                 @Override
                 protected void run(Map tokens, Object data) {
                     events.add(data as VmHaCanonicalEvents.VMHaSelfFencerTriggeredData)
+                    firstEvent.countDown()
                 }
             })
 
@@ -53,6 +58,16 @@ class VmSurvivedFencerReportCase extends SubCase {
             RESTFacade rest = bean(RESTFacade.class)
             checkHandlerLifecycle(rest)
             String url = UriComponentsBuilder.fromHttpUrl(rest.getBaseUrl()).path(RESTConstant.COMMAND_CHANNEL_PATH).build().toUriString()
+            // Missing, null and empty collections are not actionable reports.
+            [[hostUuid: host.uuid, primaryStorageUuid: storageUuid],
+             [hostUuid: host.uuid, primaryStorageUuid: storageUuid, vmUuids: null],
+             [hostUuid: host.uuid, primaryStorageUuid: storageUuid, vmUuids: []]].each { empty ->
+                rest.syncJsonPost(url, JSONObjectUtil.toJsonString(empty),
+                        [(RESTConstant.COMMAND_PATH): commandPath], KVMAgentCommands.AgentResponse.class)
+            }
+            assert !firstEvent.await(2, TimeUnit.SECONDS)
+            assert events.isEmpty()
+
             rest.syncJsonPost(url, JSONObjectUtil.toJsonString(payload),
                     [(RESTConstant.COMMAND_PATH): commandPath], KVMAgentCommands.AgentResponse.class)
 
