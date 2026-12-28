@@ -2,7 +2,7 @@ name: Simulator cases
 
 on:
   push:
-    branches: ["ci/combined-manager-followups-v2"]
+    branches: ["ci/agent-manager-wire-contract"]
 
 permissions:
   contents: read
@@ -58,7 +58,7 @@ jobs:
         run: sudo mkdir -p /var/lib/zstack && sudo chown -R "$USER" /var/lib/zstack
       - name: Run cases
         env:
-          RELATED: StopVmGCAfterVmMovedCase RequireConfirmedStopCase HaRequireStopProofCase HaStorageEvidenceCase DeleteUnreachableHostCase HaPowerOffDeadHostCase VmSurvivedFencerReportCase DeletePoweredOffHostCase HaMultipleDisconnectedHostsCase SharedBlockTimeoutResponseCase LocalBmcGuidFactCase VmGCCase GracefulStopHostCleanupCase VmStateSyncWithGCCase KvmHostPowerCase HaOnDownHostCase HaNeverStopCase KvmFencerReportCase
+          RELATED: VmSurvivedFencerReportCase LocalBmcGuidFactCase SharedBlockTimeoutResponseCase
         run: |
           failed=0
           for c in $RELATED; do
