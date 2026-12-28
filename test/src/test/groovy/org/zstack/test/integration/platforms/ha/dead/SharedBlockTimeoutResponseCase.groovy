@@ -32,6 +32,16 @@ class SharedBlockTimeoutResponseCase extends SubCase {
         Map<String, Long> running = [host1: 60L, host2: 60L]
 
         assert SharedBlockLeaseReadiness.evaluate(clusters, configured, hosts, running, true) == SharedBlockLeaseReadiness.Result.READY
+        // Boundaries are evidence checks, not permission to activate a watchdog.
+        [30L, 300L].each { value ->
+            assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: value, cluster2: value], hosts,
+                    [host1: value, host2: value], true) == SharedBlockLeaseReadiness.Result.READY
+        }
+        assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: 1L, cluster2: 1L], hosts,
+                [host1: 1L, host2: 1L], false) == SharedBlockLeaseReadiness.Result.READY
+        assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: 0L, cluster2: 0L], hosts, running, false) == SharedBlockLeaseReadiness.Result.INVALID_TIMEOUT
+        assert SharedBlockLeaseReadiness.evaluate(clusters, configured, hosts, null, true) == SharedBlockLeaseReadiness.Result.UNKNOWN_RUNTIME
+        assert SharedBlockLeaseReadiness.evaluate(clusters, configured, hosts, [host1: 60L, host2: 0L], true) == SharedBlockLeaseReadiness.Result.UNKNOWN_RUNTIME
         assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: 60L], hosts, running, true) == SharedBlockLeaseReadiness.Result.UNKNOWN_CONFIGURATION
         assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: 60L, cluster2: 301L], hosts, running, true) == SharedBlockLeaseReadiness.Result.INVALID_TIMEOUT
         assert SharedBlockLeaseReadiness.evaluate(clusters, [cluster1: 60L, cluster2: 90L], hosts, running, true) == SharedBlockLeaseReadiness.Result.MIXED_CLUSTER_TIMEOUT
