@@ -11,6 +11,7 @@ import org.zstack.ha.vmboot.HaStartVmJudgers
 import org.zstack.header.Constants
 import org.zstack.header.core.Completion
 import org.zstack.header.errorcode.ErrorCode
+import org.zstack.header.host.BmcIdentity
 import org.zstack.header.host.HostPowerStatus
 import org.zstack.header.host.HostStatus
 import org.zstack.header.host.HostVO
@@ -158,6 +159,7 @@ class HaRequireStopProofCase extends SubCase {
             assert vo().state == VmInstanceState.Unknown
         }
 
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         [HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.POWER_ON, HostPowerStatus.UN_CONFIGURED].each {
             HostIpmiPowerExecutor.setMockedPowerStatus(it)
             assert !haStart()
@@ -170,6 +172,13 @@ class HaRequireStopProofCase extends SubCase {
 
     void testHostPoweredOff() {
         HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_OFF)
+        [BmcIdentity.Verification.MISMATCH, BmcIdentity.Verification.UNKNOWN].each {
+            HostIpmiPowerExecutor.setMockedIdentityVerification(it)
+            assert !haStart()
+            assert startedOnHosts.isEmpty()
+            assert vo().state == VmInstanceState.Unknown
+        }
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         assert haStart()
         assert startedOnHosts == [host2.uuid]
         assert vo().state == VmInstanceState.Running
@@ -179,6 +188,7 @@ class HaRequireStopProofCase extends SubCase {
     @Override
     void clean() {
         host1Alive = true
+        HostIpmiPowerExecutor.setMockedIdentityVerification(null)
         HostIpmiPowerExecutor.setMockedPowerStatus(null)
         HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
         HostGlobalConfig.PING_HOST_INTERVAL.resetValue()
