@@ -37,7 +37,9 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
 
     @Override
     public void beforeHaStartVmInstance(String vmUuid, String judgerClassName, List<String> softAvoidHostUuids, Completion completion) {
-        if (!HaGlobalConfig.REQUIRE_STOP_PROOF.value(Boolean.class)) {
+        // Automatic fencing is only safe if HA also requires confirmation of the stop.
+        if (!HaGlobalConfig.REQUIRE_STOP_PROOF.value(Boolean.class)
+                && !HaGlobalConfig.POWER_OFF_DEAD_HOST.value(Boolean.class)) {
             completion.success();
             return;
         }
