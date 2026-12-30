@@ -164,7 +164,7 @@
     <config>
         <category>ha</category>
         <name>vm.start.requireStopProof</name>
-        <description>If true, HA starts a VM only after its previous host has reported the VM as stopped, or the BMC of that host reports that it is powered off, or that host has been deleted. Otherwise the VM stays down until one of them is confirmed. VMs that are already Stopped are not affected</description>
+        <description>If true, HA starts a VM only after its previous host has reported the VM as stopped, or the BMC of that host reports that it is powered off. If the previous host is unknown or its record has been removed, automatic recovery waits for operator intervention. A recorded Stopped state alone is not sufficient proof.</description>
         <type>java.lang.Boolean</type>
         <defaultValue>false</defaultValue>
     </config>
