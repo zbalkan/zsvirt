@@ -35,6 +35,7 @@ public abstract class HostIpmiPowerExecutor implements HostPowerExecutor {
     DatabaseFacade dbf;
 
     protected static HostPowerStatus mockedPowerStatus;
+    private static volatile BmcIdentity.Verification mockedIdentityVerification = BmcIdentity.Verification.UNKNOWN;
     protected static boolean mockFail = false;
 
     private static final CLogger logger = Utils.getLogger(HostIpmiPowerExecutor.class);
@@ -218,7 +219,13 @@ public abstract class HostIpmiPowerExecutor implements HostPowerExecutor {
      * Test environments must not contact a real management controller.
      */
     public static BmcIdentity.Verification verifyIdentity(HostVO host) {
-        if (host == null || isIpmiUnConfigured(host.getIpmi()) || CoreGlobalProperty.UNIT_TEST_ON) {
+        if (host == null) {
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+        if (CoreGlobalProperty.UNIT_TEST_ON) {
+            return mockedIdentityVerification;
+        }
+        if (isIpmiUnConfigured(host.getIpmi())) {
             return BmcIdentity.Verification.UNKNOWN;
         }
         try {
@@ -267,6 +274,29 @@ public abstract class HostIpmiPowerExecutor implements HostPowerExecutor {
                 .filter(tag -> identity.equals(BmcIdentity.normalize(tag.getTag().substring(prefix.length()))))
                 .map(SystemTagVO::getResourceUuid).distinct().count();
         return BmcIdentity.verify(expected, observed, owners);
+    }
+
+    /** A power status is usable as HA evidence only after identity is established. */
+    public static HostPowerStatus getVerifiedPowerStatus(HostVO host) {
+        if (verifyIdentity(host) != BmcIdentity.Verification.VERIFIED) {
+            return HostPowerStatus.POWER_UNKNOWN;
+        }
+        try {
+            HostPowerStatus status = getPowerStatus(host.getIpmi());
+            return verifyIdentity(host) == BmcIdentity.Verification.VERIFIED
+                    ? status : HostPowerStatus.POWER_UNKNOWN;
+        } catch (Exception e) {
+            logger.warn(String.format("BMC power evidence unavailable for host[uuid:%s]", host.getUuid()));
+            return HostPowerStatus.POWER_UNKNOWN;
+        }
+    }
+
+    /** Explicit simulator fixture, never used outside unit-test mode. */
+    public static void setMockedIdentityVerification(BmcIdentity.Verification result) {
+        if (!CoreGlobalProperty.UNIT_TEST_ON) {
+            throw new IllegalStateException("BMC identity fixtures are only supported in unit tests");
+        }
+        mockedIdentityVerification = result == null ? BmcIdentity.Verification.UNKNOWN : result;
     }
 
     public static boolean isIpmiUnConfigured(HostIpmiVO ipmi) {
