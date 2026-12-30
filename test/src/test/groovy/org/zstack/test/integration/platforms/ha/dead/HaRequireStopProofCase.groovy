@@ -1,5 +1,8 @@
 package org.zstack.test.integration.platforms.ha.dead
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
 import org.springframework.http.HttpEntity
 import org.zstack.compute.host.HostGlobalConfig
 import org.zstack.compute.host.HostIpmiPowerExecutor
@@ -98,6 +101,7 @@ class HaRequireStopProofCase extends SubCase {
             testStartWithoutProofByDefault()
             HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
             testMissingVmRecord()
+            testRecordedStateNeedsEvidence()
             testConnectedHostStillRunsVm()
             testHostUnreachable()
             testHostPoweredOff()
@@ -140,6 +144,55 @@ class HaRequireStopProofCase extends SubCase {
         })
         assert errors.size() == 1
         assert errors[0] != null
+    }
+
+    boolean checkStopProof() {
+        CountDownLatch finished = new CountDownLatch(1)
+        List<Boolean> results = Collections.synchronizedList([])
+        bean(HaStopProofChecker.class).beforeHaStartVmInstance(vm.uuid, HaStartVmJudgers.GeneralJudger.class.name,
+                [], new Completion(null) {
+            @Override
+            void success() {
+                results.add(true)
+                finished.countDown()
+            }
+
+            @Override
+            void fail(ErrorCode error) {
+                results.add(false)
+                finished.countDown()
+            }
+        })
+        assert finished.await(20, TimeUnit.SECONDS): "stop-proof check did not complete"
+        assert results.size() == 1
+        return results[0]
+    }
+
+    void testRecordedStateNeedsEvidence() {
+        // Modify only simulator inventory; do not start or stop any VM.
+        VmInstanceVO original = vo()
+        try {
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.state, VmInstanceState.Stopped)
+                    .set(VmInstanceVO_.hostUuid, null)
+                    .set(VmInstanceVO_.lastHostUuid, host1.uuid).update()
+            stateOnHost1 = KVMConstant.KvmVmState.Running.toString()
+            assert !checkStopProof()
+            stateOnHost1 = KVMConstant.KvmVmState.Stopped.toString()
+            assert checkStopProof()
+
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.lastHostUuid, null).update()
+            assert !checkStopProof()
+            setUnknown()
+            assert !checkStopProof()
+        } finally {
+            stateOnHost1 = null
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.state, original.state)
+                    .set(VmInstanceVO_.hostUuid, original.hostUuid)
+                    .set(VmInstanceVO_.lastHostUuid, original.lastHostUuid).update()
+        }
     }
 
     void testConnectedHostStillRunsVm() {
