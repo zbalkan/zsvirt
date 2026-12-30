@@ -171,7 +171,7 @@
     <config>
         <category>ha</category>
         <name>host.powerOffWhenDead</name>
-        <description>If true, HA powers off a dead host through its BMC and waits until it is off before starting its VMs elsewhere. Skipped if more than one host of the cluster is unreachable</description>
+        <description>If true, HA powers off a dead host through its BMC and waits until it is off before starting its VMs elsewhere. Skipped if more than one host of the cluster is unreachable. Enabling this setting also requires stop proof for HA starts</description>
         <type>java.lang.Boolean</type>
         <defaultValue>false</defaultValue>
     </config>
