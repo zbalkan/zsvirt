@@ -10,6 +10,7 @@ import org.zstack.header.host.HostPowerManagementMethod;
 import org.zstack.header.host.HostConstant;
 import org.zstack.core.cloudbus.CloudBusCallBack;
 import org.zstack.compute.host.HostIpmiPowerExecutor;
+import org.zstack.header.host.BmcIdentity;
 import org.zstack.core.cloudbus.CloudBus;
 import org.zstack.core.componentloader.PluginRegistry;
 import org.zstack.core.db.DatabaseFacade;
@@ -415,11 +416,18 @@ public class HaKvmWorker implements HaHypervisorWorker {
             return;
         }
 
+        if (HostIpmiPowerExecutor.verifyIdentity(host) != BmcIdentity.Verification.VERIFIED) {
+            logger.warn(String.format("[HA Worker]: unverified BMC identity for host[uuid:%s], skip power-off", hostUuid));
+            completion.done();
+            return;
+        }
+
         logger.warn(String.format("[HA Worker]: power off the dead host[uuid:%s, name:%s]", hostUuid, host.getName()));
         ShutdownHostMsg msg = new ShutdownHostMsg();
         msg.setUuid(hostUuid);
         msg.setMethod(HostPowerManagementMethod.IPMI);
         msg.setForce(true);
+        msg.setRequireVerifiedBmc(true);
         bus.makeTargetServiceIdByResourceUuid(msg, HostConstant.SERVICE_ID, hostUuid);
         bus.send(msg, new CloudBusCallBack(completion) {
             @Override
