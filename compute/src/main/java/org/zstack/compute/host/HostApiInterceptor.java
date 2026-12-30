@@ -120,7 +120,7 @@ public class HostApiInterceptor implements GlobalApiMessageInterceptor {
         }
 
         long vms = Q.New(VmInstanceVO.class).eq(VmInstanceVO_.hostUuid, host.getUuid()).count();
-        if (vms == 0 || HostIpmiPowerExecutor.getPowerStatus(host.getIpmi()) == HostPowerStatus.POWER_OFF) {
+        if (vms == 0 || HostIpmiPowerExecutor.getVerifiedPowerStatus(host) == HostPowerStatus.POWER_OFF) {
             return;
         }
 
