@@ -9,6 +9,7 @@ import org.zstack.ha.header.HaConstants
 import org.zstack.ha.header.HaGlobalConfig
 import org.zstack.ha.header.VmHaLevel
 import org.zstack.header.Constants
+import org.zstack.header.host.BmcIdentity
 import org.zstack.header.host.HostIpmiVO
 import org.zstack.header.host.HostIpmiVO_
 import org.zstack.header.host.HostPowerManagementMethod
@@ -73,6 +74,7 @@ class HaPowerOffDeadHostCase extends SubCase {
                 .set(HostIpmiVO_.ipmiUsername, "admin")
                 .set(HostIpmiVO_.ipmiPassword, "password")
                 .update()
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_ON)
 
         setVmInstanceHaLevel {
@@ -127,7 +129,7 @@ class HaPowerOffDeadHostCase extends SubCase {
         retryInSecs(60) {
             assert powerOffs.size() >= 1
         }
-        assert powerOffs.every { it.uuid == host1.uuid && it.method == HostPowerManagementMethod.IPMI && it.force }
+        assert powerOffs.every { it.uuid == host1.uuid && it.method == HostPowerManagementMethod.IPMI && it.force && it.requireVerifiedBmc }
 
         // the BMC still reports on
         TimeUnit.SECONDS.sleep(8)
@@ -147,6 +149,7 @@ class HaPowerOffDeadHostCase extends SubCase {
 
     @Override
     void clean() {
+        HostIpmiPowerExecutor.setMockedIdentityVerification(null)
         HostIpmiPowerExecutor.setMockedPowerStatus(null)
         HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(false)
         HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
