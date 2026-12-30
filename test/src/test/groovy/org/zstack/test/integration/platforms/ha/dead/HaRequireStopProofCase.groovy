@@ -178,7 +178,7 @@ class HaRequireStopProofCase extends SubCase {
                     .set(VmInstanceVO_.lastHostUuid, host1.uuid).update()
             stateOnHost1 = KVMConstant.KvmVmState.Running.toString()
             assert !checkStopProof()
-            stateOnHost1 = KVMConstant.KvmVmState.Stopped.toString()
+            stateOnHost1 = KVMConstant.KvmVmState.Shutdown.toString()
             assert checkStopProof()
 
             SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
