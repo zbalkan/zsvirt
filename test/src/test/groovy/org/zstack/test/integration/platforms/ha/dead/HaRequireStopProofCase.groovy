@@ -1,5 +1,8 @@
 package org.zstack.test.integration.platforms.ha.dead
 
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
 import org.springframework.http.HttpEntity
 import org.zstack.compute.host.HostGlobalConfig
 import org.zstack.compute.host.HostIpmiPowerExecutor
@@ -11,6 +14,7 @@ import org.zstack.ha.vmboot.HaStartVmJudgers
 import org.zstack.header.Constants
 import org.zstack.header.core.Completion
 import org.zstack.header.errorcode.ErrorCode
+import org.zstack.header.host.BmcIdentity
 import org.zstack.header.host.HostPowerStatus
 import org.zstack.header.host.HostStatus
 import org.zstack.header.host.HostVO
@@ -98,8 +102,10 @@ class HaRequireStopProofCase extends SubCase {
             testStartWithoutProofByDefault()
             HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
             testMissingVmRecord()
+            testRecordedStateNeedsEvidence()
             testConnectedHostStillRunsVm()
             testHostUnreachable()
+            testAutomaticFencingRequiresProof()
             testHostPoweredOff()
         }
     }
@@ -142,6 +148,55 @@ class HaRequireStopProofCase extends SubCase {
         assert errors[0] != null
     }
 
+    boolean checkStopProof() {
+        CountDownLatch finished = new CountDownLatch(1)
+        List<Boolean> results = Collections.synchronizedList([])
+        bean(HaStopProofChecker.class).beforeHaStartVmInstance(vm.uuid, HaStartVmJudgers.GeneralJudger.class.name,
+                [], new Completion(null) {
+            @Override
+            void success() {
+                results.add(true)
+                finished.countDown()
+            }
+
+            @Override
+            void fail(ErrorCode error) {
+                results.add(false)
+                finished.countDown()
+            }
+        })
+        assert finished.await(20, TimeUnit.SECONDS): "stop-proof check did not complete"
+        assert results.size() == 1
+        return results[0]
+    }
+
+    void testRecordedStateNeedsEvidence() {
+        // Modify only simulator inventory; do not start or stop any VM.
+        VmInstanceVO original = vo()
+        try {
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.state, VmInstanceState.Stopped)
+                    .set(VmInstanceVO_.hostUuid, null)
+                    .set(VmInstanceVO_.lastHostUuid, host1.uuid).update()
+            stateOnHost1 = KVMConstant.KvmVmState.Running.toString()
+            assert !checkStopProof()
+            stateOnHost1 = KVMConstant.KvmVmState.Shutdown.toString()
+            assert checkStopProof()
+
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.lastHostUuid, null).update()
+            assert !checkStopProof()
+            setUnknown()
+            assert !checkStopProof()
+        } finally {
+            stateOnHost1 = null
+            SQL.New(VmInstanceVO.class).eq(VmInstanceVO_.uuid, vm.uuid)
+                    .set(VmInstanceVO_.state, original.state)
+                    .set(VmInstanceVO_.hostUuid, original.hostUuid)
+                    .set(VmInstanceVO_.lastHostUuid, original.lastHostUuid).update()
+        }
+    }
+
     void testConnectedHostStillRunsVm() {
         setUnknown()
         stateOnHost1 = KVMConstant.KvmVmState.Running.toString()
@@ -158,6 +213,7 @@ class HaRequireStopProofCase extends SubCase {
             assert vo().state == VmInstanceState.Unknown
         }
 
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         [HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.POWER_ON, HostPowerStatus.UN_CONFIGURED].each {
             HostIpmiPowerExecutor.setMockedPowerStatus(it)
             assert !haStart()
@@ -168,8 +224,32 @@ class HaRequireStopProofCase extends SubCase {
         }
     }
 
+    void testAutomaticFencingRequiresProof() {
+        HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
+        HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(true)
+        try {
+            [HostPowerStatus.POWER_ON, HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.UN_CONFIGURED].each {
+                HostIpmiPowerExecutor.setMockedPowerStatus(it)
+                assert !haStart()
+                assert startedOnHosts.isEmpty()
+                assert vo().state == VmInstanceState.Unknown
+                assert vo().hostUuid == host1.uuid
+            }
+        } finally {
+            HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(false)
+            HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
+        }
+    }
+
     void testHostPoweredOff() {
         HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_OFF)
+        [BmcIdentity.Verification.MISMATCH, BmcIdentity.Verification.UNKNOWN].each {
+            HostIpmiPowerExecutor.setMockedIdentityVerification(it)
+            assert !haStart()
+            assert startedOnHosts.isEmpty()
+            assert vo().state == VmInstanceState.Unknown
+        }
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         assert haStart()
         assert startedOnHosts == [host2.uuid]
         assert vo().state == VmInstanceState.Running
@@ -179,8 +259,10 @@ class HaRequireStopProofCase extends SubCase {
     @Override
     void clean() {
         host1Alive = true
+        HostIpmiPowerExecutor.setMockedIdentityVerification(null)
         HostIpmiPowerExecutor.setMockedPowerStatus(null)
         HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
+        HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(false)
         HostGlobalConfig.PING_HOST_INTERVAL.resetValue()
         env.delete()
     }

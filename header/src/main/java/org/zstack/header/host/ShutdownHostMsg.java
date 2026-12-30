@@ -12,6 +12,7 @@ public class ShutdownHostMsg extends NeedReplyMessage implements HostMessage {
     private boolean returnEarly;
     private HostPowerManagementMethod method;
     private boolean force = false;
+    private boolean requireVerifiedBmc;
 
     @Override
     public String getHostUuid() {
@@ -56,6 +57,14 @@ public class ShutdownHostMsg extends NeedReplyMessage implements HostMessage {
 
     public void setMethod(HostPowerManagementMethod method) {
         this.method = method;
+    }
+
+    public boolean isRequireVerifiedBmc() {
+        return requireVerifiedBmc;
+    }
+
+    public void setRequireVerifiedBmc(boolean requireVerifiedBmc) {
+        this.requireVerifiedBmc = requireVerifiedBmc;
     }
 
     public boolean isForce() {

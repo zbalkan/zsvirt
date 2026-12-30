@@ -1,11 +1,15 @@
 package org.zstack.header.host;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Compares identity evidence only; it neither queries nor controls a BMC. */
 public final class BmcIdentity {
     private static final Pattern GUID = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+    private static final Pattern GUID_LINE = Pattern.compile(
+            "^[\\t ]*System GUID[\\t ]*:[\\t ]*([^\\r\\n]*)\\r?$",
+            Pattern.CASE_INSENSITIVE | Pattern.MULTILINE);
     public static final String UNKNOWN = "unknown";
 
     private BmcIdentity() {
@@ -25,6 +29,19 @@ public final class BmcIdentity {
             return UNKNOWN;
         }
         return normalized;
+    }
+
+    /** Accept exactly one labelled system GUID from a successful read-only query. */
+    public static String parseGuidOutput(String output) {
+        if (output == null) {
+            return UNKNOWN;
+        }
+        Matcher matcher = GUID_LINE.matcher(output);
+        if (!matcher.find()) {
+            return UNKNOWN;
+        }
+        String guid = normalize(matcher.group(1).trim());
+        return matcher.find() ? UNKNOWN : guid;
     }
 
     /**

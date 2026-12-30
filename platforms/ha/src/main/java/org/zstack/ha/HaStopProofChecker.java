@@ -25,9 +25,9 @@ import static org.zstack.core.Platform.operr;
 
 /**
  * Lets HA start a VM only if its previous host is known not to run it any more:
- * the host itself reports the VM as stopped, or its BMC reports that the host is off.
+ * the host itself reports the VM as stopped, or its verified BMC reports that the host is off.
  * No answer is not a proof. This runs before HA changes the state of the VM, so a
- * refused VM stays Unknown and HA tries again later.
+ * refused VM keeps its recorded state. Eligible HA jobs may retry later.
  */
 public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint {
     @Autowired
@@ -37,7 +37,9 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
 
     @Override
     public void beforeHaStartVmInstance(String vmUuid, String judgerClassName, List<String> softAvoidHostUuids, Completion completion) {
-        if (!HaGlobalConfig.REQUIRE_STOP_PROOF.value(Boolean.class)) {
+        // Automatic fencing is only safe if HA also requires confirmation of the stop.
+        if (!HaGlobalConfig.REQUIRE_STOP_PROOF.value(Boolean.class)
+                && !HaGlobalConfig.POWER_OFF_DEAD_HOST.value(Boolean.class)) {
             completion.success();
             return;
         }
@@ -48,15 +50,12 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
             return;
         }
 
-        if (vm.getState() == VmInstanceState.Stopped && vm.getHostUuid() == null) {
-            completion.success();
-            return;
-        }
-
+        // A recorded state is not independent confirmation that the previous VM stopped.
         String hostUuid = vm.getHostUuid() == null ? vm.getLastHostUuid() : vm.getHostUuid();
         HostVO host = hostUuid == null ? null : dbf.findByUuid(hostUuid, HostVO.class);
         if (host == null) {
-            completion.success();
+            completion.fail(operr("HA cannot start the VM[uuid:%s], because its previous host cannot be established. " +
+                    "Verify that the VM is stopped before recovering it manually", vmUuid));
             return;
         }
 
@@ -87,7 +86,7 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
     }
 
     private void checkPower(String vmUuid, HostVO host, Completion completion) {
-        HostPowerStatus power = HostIpmiPowerExecutor.getPowerStatus(host.getIpmi());
+        HostPowerStatus power = HostIpmiPowerExecutor.getVerifiedPowerStatus(host);
         if (power == HostPowerStatus.POWER_OFF) {
             completion.success();
             return;

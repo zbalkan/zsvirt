@@ -3,6 +3,7 @@ package org.zstack.test.integration.kvm.host
 import org.springframework.http.HttpEntity
 import org.zstack.compute.host.HostGlobalConfig
 import org.zstack.compute.host.HostIpmiPowerExecutor
+import org.zstack.header.host.BmcIdentity
 import org.zstack.header.host.HostPowerStatus
 import org.zstack.header.host.HostStatus
 import org.zstack.header.host.HostVO
@@ -60,6 +61,7 @@ class DeleteUnreachableHostCase extends SubCase {
     }
 
     void testRefusedWithoutProof() {
+        HostIpmiPowerExecutor.setMockedIdentityVerification(BmcIdentity.Verification.VERIFIED)
         [HostPowerStatus.POWER_ON, HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.UN_CONFIGURED].each {
             HostIpmiPowerExecutor.setMockedPowerStatus(it)
             assert !deleteHost1("Permissive")
@@ -77,6 +79,7 @@ class DeleteUnreachableHostCase extends SubCase {
 
     @Override
     void clean() {
+        HostIpmiPowerExecutor.setMockedIdentityVerification(null)
         HostIpmiPowerExecutor.setMockedPowerStatus(null)
         HostGlobalConfig.DELETION_CHECK_HOST_OFF.updateValue(false)
         HostGlobalConfig.PING_HOST_INTERVAL.resetValue()
