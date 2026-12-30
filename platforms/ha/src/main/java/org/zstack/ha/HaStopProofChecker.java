@@ -87,7 +87,7 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
     }
 
     private void checkPower(String vmUuid, HostVO host, Completion completion) {
-        HostPowerStatus power = HostIpmiPowerExecutor.getPowerStatus(host.getIpmi());
+        HostPowerStatus power = HostIpmiPowerExecutor.getVerifiedPowerStatus(host);
         if (power == HostPowerStatus.POWER_OFF) {
             completion.success();
             return;
