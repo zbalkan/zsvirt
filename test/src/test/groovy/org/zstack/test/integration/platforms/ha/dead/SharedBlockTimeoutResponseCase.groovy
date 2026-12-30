@@ -20,6 +20,7 @@ class SharedBlockTimeoutResponseCase extends SubCase {
     void test() {
         testReadinessPolicy()
         testTimeoutCommandContract()
+        testTopologySnapshot()
         def responseType = SharedBlockKvmCommands.ConnectRsp.class
         assert JSONObjectUtil.toObject('{}', responseType).runningWatchdogFireTimeout == null
         assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":null}', responseType).runningWatchdogFireTimeout == null
@@ -39,6 +40,24 @@ class SharedBlockTimeoutResponseCase extends SubCase {
             assert copy.requireWatchdogTimeoutMatch
         }
         def type = SharedBlockKvmCommands.TakeoverRsp.class
+        assert JSONObjectUtil.toObject('{}', type).runningWatchdogFireTimeout == null
+        assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":60}', type).runningWatchdogFireTimeout == 60L
+    }
+
+    void testTopologySnapshot() {
+        Set<String> clusters = ['a', 'b'] as Set
+        Set<String> hosts = ['h1', 'h2', 'h3'] as Set
+        Map<String, Long> matching = [h1: 60L, h2: 60L, h3: 60L]
+        def result = SharedBlockLeaseReadiness.Result.class
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 60L, 60L, matching) == result.READY
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 60L, 60L, [h1: 60L, h2: 60L]) == result.UNKNOWN_RUNTIME
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 60L, 60L, [h1: 60L, h2: 60L, h3: 30L]) == result.RUNTIME_MISMATCH
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, ['a'] as Set, hosts, 60L, 60L, matching) == result.TOPOLOGY_CHANGED
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, ['h1', 'h2', 'h4'] as Set, 60L, 60L, matching) == result.TOPOLOGY_CHANGED
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 60L, 90L, matching) == result.TOPOLOGY_CHANGED
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 60L, 0L, matching) == result.TOPOLOGY_CHANGED
+        assert SharedBlockLeaseReadiness.evaluateSnapshot(clusters, hosts, clusters, hosts, 0L, 0L, matching) == result.INVALID_TIMEOUT
+        def type = SharedBlockKvmCommands.WatchdogTimeoutRsp.class
         assert JSONObjectUtil.toObject('{}', type).runningWatchdogFireTimeout == null
         assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":60}', type).runningWatchdogFireTimeout == 60L
     }
