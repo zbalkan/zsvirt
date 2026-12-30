@@ -23,6 +23,7 @@ import static org.zstack.storage.primary.sharedblock.SharedBlockKvmBackend.getFa
 
 public class SharedBlockKvmCommands {
     public static final String PING_PATH = "/sharedblock/ping";
+    public static final String WATCHDOG_TIMEOUT_PATH = "/sharedblock/watchdogtimeout";
     @AcquireExVgLock
     public static final String CONNECT_PATH = "/sharedblock/connect";
     @AcquireExVgLock
@@ -129,6 +130,10 @@ public class SharedBlockKvmCommands {
             }
             return operr("operation error, because:%s", error);
         }
+    }
+
+    public static class WatchdogTimeoutRsp extends AgentRsp {
+        public Long runningWatchdogFireTimeout;
     }
 
     public static class CheckLockCmd extends AgentCmd {
