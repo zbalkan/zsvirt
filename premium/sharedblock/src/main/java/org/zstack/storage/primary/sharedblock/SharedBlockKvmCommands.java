@@ -154,6 +154,8 @@ public class SharedBlockKvmCommands {
         public List<String> allSharedBlockUuids;
         public Long ioTimeout = 40l;
         public Long maxActualSizeFactor = 3l;
+        public Long watchdogFireTimeout;
+        public boolean requireWatchdogTimeoutMatch;
         public boolean isFirst;
     }
 
@@ -171,9 +173,12 @@ public class SharedBlockKvmCommands {
         public String hostId;
         public Long ioTimeout;
         public boolean enableLvmetad = false;
+        public Long watchdogFireTimeout;
+        public boolean requireWatchdogTimeoutMatch;
     }
 
     public static class TakeoverRsp extends AgentRsp {
+        public Long runningWatchdogFireTimeout;
     }
 
     public static class CheckLockRsp extends AgentRsp {
