@@ -100,6 +100,7 @@ class HaRequireStopProofCase extends SubCase {
             testMissingVmRecord()
             testConnectedHostStillRunsVm()
             testHostUnreachable()
+            testAutomaticFencingRequiresProof()
             testHostPoweredOff()
         }
     }
@@ -168,6 +169,23 @@ class HaRequireStopProofCase extends SubCase {
         }
     }
 
+    void testAutomaticFencingRequiresProof() {
+        HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
+        HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(true)
+        try {
+            [HostPowerStatus.POWER_ON, HostPowerStatus.POWER_UNKNOWN, HostPowerStatus.UN_CONFIGURED].each {
+                HostIpmiPowerExecutor.setMockedPowerStatus(it)
+                assert !haStart()
+                assert startedOnHosts.isEmpty()
+                assert vo().state == VmInstanceState.Unknown
+                assert vo().hostUuid == host1.uuid
+            }
+        } finally {
+            HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(false)
+            HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(true)
+        }
+    }
+
     void testHostPoweredOff() {
         HostIpmiPowerExecutor.setMockedPowerStatus(HostPowerStatus.POWER_OFF)
         assert haStart()
@@ -181,6 +199,7 @@ class HaRequireStopProofCase extends SubCase {
         host1Alive = true
         HostIpmiPowerExecutor.setMockedPowerStatus(null)
         HaGlobalConfig.REQUIRE_STOP_PROOF.updateValue(false)
+        HaGlobalConfig.POWER_OFF_DEAD_HOST.updateValue(false)
         HostGlobalConfig.PING_HOST_INTERVAL.resetValue()
         env.delete()
     }
