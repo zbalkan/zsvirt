@@ -27,7 +27,7 @@ import static org.zstack.core.Platform.operr;
  * Lets HA start a VM only if its previous host is known not to run it any more:
  * the host itself reports the VM as stopped, or its BMC reports that the host is off.
  * No answer is not a proof. This runs before HA changes the state of the VM, so a
- * refused VM stays Unknown and HA tries again later.
+ * refused VM keeps its recorded state. Eligible HA jobs may retry later.
  */
 public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint {
     @Autowired
@@ -48,15 +48,12 @@ public class HaStopProofChecker implements BeforeHaStartVmInstanceExtensionPoint
             return;
         }
 
-        if (vm.getState() == VmInstanceState.Stopped && vm.getHostUuid() == null) {
-            completion.success();
-            return;
-        }
-
+        // A recorded state is not independent confirmation that the previous VM stopped.
         String hostUuid = vm.getHostUuid() == null ? vm.getLastHostUuid() : vm.getHostUuid();
         HostVO host = hostUuid == null ? null : dbf.findByUuid(hostUuid, HostVO.class);
         if (host == null) {
-            completion.success();
+            completion.fail(operr("HA cannot start the VM[uuid:%s], because its previous host cannot be established. " +
+                    "Verify that the VM is stopped before recovering it manually", vmUuid));
             return;
         }
 
