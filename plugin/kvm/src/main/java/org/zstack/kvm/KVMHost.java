@@ -1401,7 +1401,7 @@ public class KVMHost extends HostBase implements Host {
                     @Override
                     public boolean run() {
                         if (timeHelper.getCurrentTimeMillis() > deadline) {
-                            reply.setError(operr(String.format("Host[%s] has not been power on within %d seconds for an unknown reason. Please check host status in BMC[%s]", msg.getHostUuid(), timeoutInSec, host.getIpmi().getIpmiAddress())));
+                            reply.setError(operr(String.format("Host[%s] has not been power on within %d seconds for an unknown reason. Please check host status in BMC[%s]", msg.getHostUuid(), timeoutInSec, host.getIpmi() == null ? "unknown" : host.getIpmi().getIpmiAddress())));
                             reply.setSuccess(false);
                             bus.reply(msg, reply);
                             HostIpmiVO ipmi = host.getIpmi();
@@ -1454,6 +1454,7 @@ public class KVMHost extends HostBase implements Host {
         ShutdownHostReply reply = new ShutdownHostReply();
         HostVO target = msg.isRequireVerifiedBmc() ? dbf.findByUuid(msg.getHostUuid(), HostVO.class) : self;
         if (msg.isRequireVerifiedBmc() && HostIpmiPowerExecutor.verifyIdentity(target) != BmcIdentity.Verification.VERIFIED) {
+            reply.setSuccess(false);
             reply.setError(operr("Cannot use BMC power-off for host[uuid:%s]: identity is not verified", msg.getHostUuid()));
             bus.reply(msg, reply);
             completion.done();
@@ -1492,6 +1493,7 @@ public class KVMHost extends HostBase implements Host {
                         HostVO host = dbf.findByUuid(msg.getHostUuid(), HostVO.class);
 
                         if (host == null) {
+                            reply.setSuccess(false);
                             reply.setError(operr("Cannot confirm power-off for host[uuid:%s]: host record is unavailable", msg.getHostUuid()));
                             bus.reply(msg, reply);
                             return true;
@@ -1502,7 +1504,7 @@ public class KVMHost extends HostBase implements Host {
                             reply.setSuccess(false);
                             bus.reply(msg, reply);
                             HostIpmiVO ipmi = host.getIpmi();
-                            if (!msg.isRequireVerifiedBmc()) {
+                            if (!msg.isRequireVerifiedBmc() && ipmi != null) {
                                 kvmHostIpmiPowerExecutor.updateIpmiPowerStatusInDB(ipmi, HostPowerStatus.POWER_ON);
                             }
                             return true;
