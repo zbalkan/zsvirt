@@ -19,10 +19,28 @@ class SharedBlockTimeoutResponseCase extends SubCase {
     @Override
     void test() {
         testReadinessPolicy()
+        testTimeoutCommandContract()
         def responseType = SharedBlockKvmCommands.ConnectRsp.class
         assert JSONObjectUtil.toObject('{}', responseType).runningWatchdogFireTimeout == null
         assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":null}', responseType).runningWatchdogFireTimeout == null
         assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":60}', responseType).runningWatchdogFireTimeout == 60L
+    }
+
+    void testTimeoutCommandContract() {
+        [SharedBlockKvmCommands.ConnectCmd.class, SharedBlockKvmCommands.TakeoverCmd.class].each { type ->
+            def legacy = JSONObjectUtil.toObject('{}', type)
+            assert legacy.watchdogFireTimeout == null
+            assert !legacy.requireWatchdogTimeoutMatch
+            def command = type.newInstance()
+            command.watchdogFireTimeout = 60L
+            command.requireWatchdogTimeoutMatch = true
+            def copy = JSONObjectUtil.toObject(JSONObjectUtil.toJsonString(command), type)
+            assert copy.watchdogFireTimeout == 60L
+            assert copy.requireWatchdogTimeoutMatch
+        }
+        def type = SharedBlockKvmCommands.TakeoverRsp.class
+        assert JSONObjectUtil.toObject('{}', type).runningWatchdogFireTimeout == null
+        assert JSONObjectUtil.toObject('{"runningWatchdogFireTimeout":60}', type).runningWatchdogFireTimeout == 60L
     }
 
     void testReadinessPolicy() {
