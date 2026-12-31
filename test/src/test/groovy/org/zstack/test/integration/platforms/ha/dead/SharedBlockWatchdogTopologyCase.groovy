@@ -37,7 +37,11 @@ class SharedBlockWatchdogTopologyCase extends SubCase {
 
     @Override
     void setup() {
-        useSpring(ZStackTest.springSpec)
+        // Load the real shared-block backend dependencies without changing other HA cases.
+        useSpring(makeSpring {
+            include(ZStackTest.springSpec)
+            include("sharedblock.xml")
+        })
     }
 
     @Override
