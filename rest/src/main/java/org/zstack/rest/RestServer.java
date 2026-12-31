@@ -488,6 +488,30 @@ public class RestServer implements Component, CloudBusEventListener {
             }
         }
 
+        APIMessage bindParameters(Map<?, ?> parameter) throws RestException {
+            // Use the same external field contract as query parameter binding.
+            Map<String, Object> externalParameters = new LinkedHashMap<>();
+            for (String name : allApiClassFields.keySet()) {
+                if (parameter.containsKey(name)) {
+                    externalParameters.put(name, parameter.get(name));
+                }
+            }
+
+            for (Field f : apiClass.getDeclaredFields()) {
+                Object object = externalParameters.get(f.getName());
+                if (object == null) {
+                    continue;
+                }
+
+                String result = TypeVerifier.verify(f, object.toString());
+                if (result != null) {
+                    throw new RestException(HttpStatus.BAD_REQUEST.value(), result);
+                }
+            }
+
+            return JSONObjectUtil.rehashObject(externalParameters, (Class<APIMessage>) apiClass);
+        }
+
         String getMappingField(String key) {
             if (requestMappingFields == null) {
                 return null;
@@ -953,21 +977,7 @@ public class RestServer implements Component, CloudBusEventListener {
         if (parameter == null) {
             msg = (APIMessage) api.apiClass.newInstance();
         } else {
-            for (Field f : api.apiClass.getDeclaredFields()) {
-                String fieldName = f.getName();
-                Object object = ((Map) parameter).get(fieldName);
-                if (object == null) {
-                    continue;
-                }
-                String objectString = object.toString();
-
-                String result = TypeVerifier.verify(f, objectString);
-                if (result != null) {
-                    throw new RestException(HttpStatus.BAD_REQUEST.value(), result);
-                }
-            }
-
-            msg = JSONObjectUtil.rehashObject(parameter, (Class<APIMessage>) api.apiClass);
+            msg = api.bindParameters((Map<?, ?>) parameter);
         }
 
         if (requestInfo.get().headers.containsKey(RestConstants.HEADER_JOB_UUID)) {
