@@ -310,7 +310,98 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
         return result;
     }
 
+    private Set<String> watchdogClusters(String primaryStorageUuid, String targetHostUuid) {
+        Set<String> clusters = new HashSet<>(Q.New(PrimaryStorageClusterRefVO.class)
+                .select(PrimaryStorageClusterRefVO_.clusterUuid)
+                .eq(PrimaryStorageClusterRefVO_.primaryStorageUuid, primaryStorageUuid).listValues());
+        String targetCluster = Q.New(HostVO.class).select(HostVO_.clusterUuid)
+                .eq(HostVO_.uuid, targetHostUuid).findValue();
+        if (targetCluster == null) {
+            return Collections.emptySet();
+        }
+        clusters.add(targetCluster);
+        return clusters;
+    }
+
+    private Set<String> watchdogHosts(Set<String> clusters) {
+        if (clusters.isEmpty()) {
+            return Collections.emptySet();
+        }
+        // Include all hosts, not just those the manager currently considers connected.
+        return new HashSet<>(Q.New(HostVO.class).select(HostVO_.uuid)
+                .in(HostVO_.clusterUuid, clusters).listValues());
+    }
+
+    private void verifyWatchdogTopology(String primaryStorageUuid, String targetHostUuid,
+                                        ReturnValueCompletion<Long> completion) {
+        Long expected = SharedBlockGlobalConfig.REQUIRED_WATCHDOG_TIMEOUT.value(Long.class);
+        if (Long.valueOf(0).equals(expected)) {
+            completion.success(null);
+            return;
+        }
+        if (expected == null || expected < 1 || expected > 300) {
+            completion.fail(operr("Invalid required watchdog timeout for shared-block storage[uuid:%s]", primaryStorageUuid));
+            return;
+        }
+        Set<String> clusters = watchdogClusters(primaryStorageUuid, targetHostUuid);
+        Set<String> hosts = watchdogHosts(clusters);
+        if (!hosts.contains(targetHostUuid)) {
+            completion.fail(operr("Cannot establish shared-block watchdog topology for host[uuid:%s]", targetHostUuid));
+            return;
+        }
+        Map<String, Long> running = new ConcurrentHashMap<>();
+        new While<>(new ArrayList<>(hosts)).step((host, done) -> {
+            AgentCmd cmd = new AgentCmd();
+            cmd.vgUuid = primaryStorageUuid;
+            // The target may be connecting; all peers must pass the normal host status check.
+            httpCall(WATCHDOG_TIMEOUT_PATH, host, cmd, host.equals(targetHostUuid), WatchdogTimeoutRsp.class,
+                    new ReturnValueCompletion<WatchdogTimeoutRsp>(done) {
+                        @Override
+                        public void success(WatchdogTimeoutRsp rsp) {
+                            if (rsp.runningWatchdogFireTimeout != null) {
+                                running.put(host, rsp.runningWatchdogFireTimeout);
+                            }
+                            done.done();
+                        }
+
+                        @Override
+                        public void fail(ErrorCode errorCode) {
+                            logger.warn(String.format("Cannot obtain watchdog timeout from host[uuid:%s]: %s", host, errorCode));
+                            done.done();
+                        }
+                    });
+        }, 10).run(new WhileDoneCompletion(completion) {
+            @Override
+            public void done(ErrorCodeList errors) {
+                Set<String> currentClusters = watchdogClusters(primaryStorageUuid, targetHostUuid);
+                SharedBlockLeaseReadiness.Result result = SharedBlockLeaseReadiness.evaluateSnapshot(
+                        clusters, hosts, currentClusters, watchdogHosts(currentClusters), expected,
+                        SharedBlockGlobalConfig.REQUIRED_WATCHDOG_TIMEOUT.value(Long.class), running);
+                if (result != SharedBlockLeaseReadiness.Result.READY) {
+                    completion.fail(operr("Shared-block storage[uuid:%s] watchdog timeout readiness: %s", primaryStorageUuid, result));
+                    return;
+                }
+                completion.success(expected);
+            }
+        });
+    }
+
     private void doConnect(String hostUuid, String primaryStorageUuid, final ReturnValueCompletion<SharedBlockKvmCommands.ConnectRsp> completion) {
+        verifyWatchdogTopology(primaryStorageUuid, hostUuid, new ReturnValueCompletion<Long>(completion) {
+            @Override
+            public void success(Long expected) {
+                doConnectAfterReadiness(hostUuid, primaryStorageUuid, expected, completion);
+            }
+
+            @Override
+            public void fail(ErrorCode errorCode) {
+                completion.fail(errorCode);
+            }
+        });
+    }
+
+    private void doConnectAfterReadiness(String hostUuid, String primaryStorageUuid, Long expected,
+                                         final ReturnValueCompletion<SharedBlockKvmCommands.ConnectRsp> completion) {
         List<String> sharedBlockDiskUuids = Q.New(SharedBlockVO.class)
                 .select(SharedBlockVO_.diskUuid)
                 .eq(SharedBlockVO_.sharedBlockGroupUuid, self.getUuid())
@@ -326,6 +417,8 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
         String clusterUuid = Q.New(HostVO.class).select(HostVO_.clusterUuid).eq(HostVO_.uuid, hostUuid).findValue();
         cmd.ioTimeout = rcf.getResourceConfigValue(SharedBlockGlobalConfig.HEARTBEAT_IO_TIMEOUT, clusterUuid, Long.class);
         cmd.maxActualSizeFactor = SharedBlockGlobalConfig.MAX_ACTUAL_SIZE_FACTOR.value(Long.class);
+        cmd.watchdogFireTimeout = expected;
+        cmd.requireWatchdogTimeoutMatch = expected != null;
         if (SharedBlockSystemTags.SHARED_BLOCK_FORCE_WIPE.hasTag(primaryStorageUuid)) {
             cmd.forceWipe = true;
         }
@@ -334,6 +427,11 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
         httpCall(SharedBlockKvmCommands.CONNECT_PATH, hostUuid, cmd, true, SharedBlockKvmCommands.ConnectRsp.class, new ReturnValueCompletion<SharedBlockKvmCommands.ConnectRsp>(completion) {
             @Override
             public void success(SharedBlockKvmCommands.ConnectRsp rsp) {
+                if (expected != null && !expected.equals(rsp.runningWatchdogFireTimeout)) {
+                    changeSharedBlockGroupPrimaryStorageHostRefStatus(primaryStorageUuid, hostUuid, PrimaryStorageHostStatus.Disconnected);
+                    completion.fail(operr("Host[uuid:%s] did not confirm the required watchdog timeout", hostUuid));
+                    return;
+                }
                 logger.debug(String.format("shared block storage[uuid:%s] host[uuid:%s] running watchdog timeout: %s",
                         primaryStorageUuid, hostUuid, rsp.runningWatchdogFireTimeout == null
                                 ? "unknown" : rsp.runningWatchdogFireTimeout + "s"));
@@ -445,22 +543,10 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
 
             @Override
             public void run(final SyncTaskChain chain) {
-                List<String> sharedBlockDiskUuids = Q.New(SharedBlockVO.class).select(SharedBlockVO_.diskUuid)
-                        .eq(SharedBlockVO_.sharedBlockGroupUuid, primaryStorageUuid).listValues();
-                TakeoverCmd cmd = new TakeoverCmd();
-                cmd.vgUuid = primaryStorageUuid;
-                cmd.hostId = new SharedBlockHostIdGetter().getHostIdRef(hostUuid, getSelfInventory().getUuid()).getHostId().toString();
-                cmd.sharedBlockUuids = sharedBlockDiskUuids;
-                cmd.hostUuid = hostUuid;
-                cmd.allSharedBlockUuids = getAllSharedBlockUuidsOnHost(hostUuid);
-                cmd.enableLvmetad = SharedBlockGlobalConfig.ENABLE_LVMETAD.value(Boolean.class);
-                String clusterUuid = Q.New(HostVO.class).select(HostVO_.clusterUuid).eq(HostVO_.uuid, hostUuid).findValue();
-                cmd.ioTimeout = rcf.getResourceConfigValue(SharedBlockGlobalConfig.HEARTBEAT_IO_TIMEOUT, clusterUuid, Long.class);
-                httpCall(SharedBlockKvmCommands.TAKEOVER_PATH, hostUuid, cmd, true, TakeoverRsp.class, new ReturnValueCompletion<TakeoverRsp>(chain) {
+                verifyWatchdogTopology(primaryStorageUuid, hostUuid, new ReturnValueCompletion<Long>(chain) {
                     @Override
-                    public void success(TakeoverRsp rsp) {
-                        completion.success(rsp);
-                        chain.next();
+                    public void success(Long expected) {
+                        takeoverAfterReadiness(hostUuid, primaryStorageUuid, expected, chain, completion);
                     }
 
                     @Override
@@ -474,6 +560,40 @@ public class SharedBlockKvmBackend extends SharedBlockHypervisorBackend implemen
             @Override
             public String getName() {
                 return getSyncSignature();
+            }
+        });
+    }
+
+    private void takeoverAfterReadiness(String hostUuid, String primaryStorageUuid, Long expected,
+                                        SyncTaskChain chain, ReturnValueCompletion<TakeoverRsp> completion) {
+        List<String> sharedBlockDiskUuids = Q.New(SharedBlockVO.class).select(SharedBlockVO_.diskUuid)
+                .eq(SharedBlockVO_.sharedBlockGroupUuid, primaryStorageUuid).listValues();
+        TakeoverCmd cmd = new TakeoverCmd();
+        cmd.vgUuid = primaryStorageUuid;
+        cmd.hostId = new SharedBlockHostIdGetter().getHostIdRef(hostUuid, getSelfInventory().getUuid()).getHostId().toString();
+        cmd.sharedBlockUuids = sharedBlockDiskUuids;
+        cmd.hostUuid = hostUuid;
+        cmd.allSharedBlockUuids = getAllSharedBlockUuidsOnHost(hostUuid);
+        cmd.enableLvmetad = SharedBlockGlobalConfig.ENABLE_LVMETAD.value(Boolean.class);
+        String clusterUuid = Q.New(HostVO.class).select(HostVO_.clusterUuid).eq(HostVO_.uuid, hostUuid).findValue();
+        cmd.ioTimeout = rcf.getResourceConfigValue(SharedBlockGlobalConfig.HEARTBEAT_IO_TIMEOUT, clusterUuid, Long.class);
+        cmd.watchdogFireTimeout = expected;
+        cmd.requireWatchdogTimeoutMatch = expected != null;
+        httpCall(SharedBlockKvmCommands.TAKEOVER_PATH, hostUuid, cmd, true, TakeoverRsp.class, new ReturnValueCompletion<TakeoverRsp>(chain) {
+            @Override
+            public void success(TakeoverRsp rsp) {
+                if (expected != null && !expected.equals(rsp.runningWatchdogFireTimeout)) {
+                    completion.fail(operr("Host[uuid:%s] did not confirm the required watchdog timeout", hostUuid));
+                } else {
+                    completion.success(rsp);
+                }
+                chain.next();
+            }
+
+            @Override
+            public void fail(ErrorCode errorCode) {
+                completion.fail(errorCode);
+                chain.next();
             }
         });
     }

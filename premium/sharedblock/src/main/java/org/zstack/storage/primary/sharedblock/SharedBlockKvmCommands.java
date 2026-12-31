@@ -23,6 +23,7 @@ import static org.zstack.storage.primary.sharedblock.SharedBlockKvmBackend.getFa
 
 public class SharedBlockKvmCommands {
     public static final String PING_PATH = "/sharedblock/ping";
+    public static final String WATCHDOG_TIMEOUT_PATH = "/sharedblock/watchdogtimeout";
     @AcquireExVgLock
     public static final String CONNECT_PATH = "/sharedblock/connect";
     @AcquireExVgLock
@@ -131,6 +132,10 @@ public class SharedBlockKvmCommands {
         }
     }
 
+    public static class WatchdogTimeoutRsp extends AgentRsp {
+        public Long runningWatchdogFireTimeout;
+    }
+
     public static class CheckLockCmd extends AgentCmd {
         public List<String> vgUuids;
     }
@@ -154,6 +159,8 @@ public class SharedBlockKvmCommands {
         public List<String> allSharedBlockUuids;
         public Long ioTimeout = 40l;
         public Long maxActualSizeFactor = 3l;
+        public Long watchdogFireTimeout;
+        public boolean requireWatchdogTimeoutMatch;
         public boolean isFirst;
     }
 
@@ -171,9 +178,12 @@ public class SharedBlockKvmCommands {
         public String hostId;
         public Long ioTimeout;
         public boolean enableLvmetad = false;
+        public Long watchdogFireTimeout;
+        public boolean requireWatchdogTimeoutMatch;
     }
 
     public static class TakeoverRsp extends AgentRsp {
+        public Long runningWatchdogFireTimeout;
     }
 
     public static class CheckLockRsp extends AgentRsp {

@@ -6,11 +6,25 @@ import java.util.Set;
 /** Evaluates reported settings for a complete storage topology snapshot. */
 public final class SharedBlockLeaseReadiness {
     public enum Result {
-        READY, UNKNOWN_CONFIGURATION, INVALID_TIMEOUT, MIXED_CLUSTER_TIMEOUT,
+        READY, UNKNOWN_CONFIGURATION, INVALID_TIMEOUT, MIXED_CLUSTER_TIMEOUT, TOPOLOGY_CHANGED,
         INSUFFICIENT_TIMEOUT, UNKNOWN_RUNTIME, RUNTIME_MISMATCH
     }
 
     private SharedBlockLeaseReadiness() {
+    }
+
+    public static Result evaluateSnapshot(Set<String> clusters, Set<String> hosts,
+                                          Set<String> currentClusters, Set<String> currentHosts,
+                                          Long expected, Long currentExpected, Map<String, Long> running) {
+        if (clusters == null || hosts == null || !clusters.equals(currentClusters)
+                || !hosts.equals(currentHosts) || expected == null || !expected.equals(currentExpected)) {
+            return Result.TOPOLOGY_CHANGED;
+        }
+        Map<String, Long> configured = new java.util.HashMap<>();
+        for (String cluster : clusters) {
+            configured.put(cluster, expected);
+        }
+        return evaluate(clusters, configured, hosts, running, false);
     }
 
     public static Result evaluate(Set<String> attachedClusters, Map<String, Long> configuredTimeouts,

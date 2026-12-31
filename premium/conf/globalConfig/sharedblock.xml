@@ -183,4 +183,11 @@
         <category>sharedblock</category>
         <type>java.lang.String</type>
     </config>
+    <config>
+        <name>watchdog.requiredTimeout</name>
+        <description>Required running sanlock watchdog timeout in seconds for shared-block connect and takeover. Zero preserves legacy behaviour. Before enabling, prepare every host in the storage topology and deploy compatible agents. This does not enable hardware watchdogs or lease-loss blocking.</description>
+        <defaultValue>0</defaultValue>
+        <category>sharedblock</category>
+        <type>java.lang.Long</type>
+    </config>
 </globalConfig>

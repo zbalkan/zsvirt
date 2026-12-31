@@ -70,6 +70,10 @@ public class SharedBlockGlobalConfig {
     @BindResourceConfig({ClusterVO.class})
     public static PremiumGlobalConfig HEARTBEAT_IO_TIMEOUT = new PremiumGlobalConfig(CATEGORY, "heartbeat.io.timeout");
 
+    // Sanlock is host-wide, so all storage groups use the same requested timeout.
+    @GlobalConfigValidation(inNumberRange = {0, 300})
+    public static GlobalConfig REQUIRED_WATCHDOG_TIMEOUT = new PremiumGlobalConfig(CATEGORY, "watchdog.requiredTimeout");
+
     @GlobalConfigValidation(min = 1)
     public static PremiumGlobalConfig MAX_ACTUAL_SIZE_FACTOR = new PremiumGlobalConfig(CATEGORY, "max.actual.size.factor");
 
