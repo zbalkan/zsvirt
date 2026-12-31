@@ -209,10 +209,37 @@ class HostPasswordEncryptCase extends SubCase {
     }
 
 
+    void testExplicitKeyEncryptionContract() {
+        EncryptFacade facade = bean(EncryptFacade)
+        String sample = "synthetic-encryption-fixture"
+        String validKey = java.util.Base64.encoder.encodeToString(new byte[16])
+        def encrypted = facade.encrypt(sample, validKey)
+        assert encrypted.isSuccess()
+        assert encrypted.result != null
+        assert !encrypted.result.contains(sample)
+        def decrypted = facade.decrypt(encrypted.result, validKey)
+        assert decrypted.isSuccess()
+        assert decrypted.result == sample
+        println("F14 valid key round trip passed")
+
+        // Invalid key material is an ordinary configuration error.
+        // The fixture is synthetic; no real credentials or storage are involved.
+        String invalidKey = java.util.Base64.encoder.encodeToString(new byte[1])
+        boolean rejected = false
+        try {
+            rejected = !facade.encrypt(sample, invalidKey).isSuccess()
+        } catch (Exception expected) {
+            rejected = true
+        }
+        println("F14 invalid key rejected=" + rejected)
+        assert rejected : "Encryption failure must be reported to the caller"
+    }
+
     @Override
     void test() {
         env.create {
             testHostPasswordEncrypt()
+            testExplicitKeyEncryptionContract()
         }
     }
 }
