@@ -164,6 +164,18 @@ public class RestServer implements Component, CloudBusEventListener {
         final String clientBrowser;
         HttpHeaders headers = new HttpHeaders();
 
+        // Persist only response metadata needed after the live request has ended.
+        private RequestInfo(RequestInfo source) {
+            remoteHost = source.remoteHost;
+            requestUrl = source.requestUrl;
+            method = source.method;
+            clientIp = source.clientIp;
+            clientBrowser = source.clientBrowser;
+            if (source.headers.containsKey(RestConstants.HEADER_JSON_SCHEMA)) {
+                headers.add(RestConstants.HEADER_JSON_SCHEMA, "");
+            }
+        }
+
         public RequestInfo(HttpServletRequest req) {
             session = req.getSession();
             remoteHost = req.getRemoteHost();
@@ -1279,7 +1291,7 @@ public class RestServer implements Component, CloudBusEventListener {
         } else {
             RequestData d = new RequestData();
             d.apiMessage = msg;
-            d.requestInfo = requestInfo.get();
+            d.requestInfo = new RequestInfo(requestInfo.get());
             List<String> webHook = requestInfo.get().headers.get(RestConstants.HEADER_WEBHOOK);
             if (webHook != null && !webHook.isEmpty()) {
                 d.webHook = webHook.get(0);
