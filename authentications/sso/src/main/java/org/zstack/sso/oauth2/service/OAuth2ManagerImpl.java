@@ -271,7 +271,15 @@ public class OAuth2ManagerImpl implements RenewSessionPreAuthExtensionPoint, Log
             sendResponse(OAuth2Constants.AUTH_RESPONSE_SUCCESS, "refresh_token is not null", response);
         }
 
-        String token = StringUtils.isEmpty(accessToken) ? accessToken : idToken;
+        Map<String, String> tokenResponse = new HashMap<>();
+        tokenResponse.put(OAuth2Constants.ACCESS_TOKEN_VALUE, accessToken);
+        tokenResponse.put(OAuth2Constants.ID_TOKEN_VALUE, idToken);
+        tokenResponse.put(OAuth2Constants.REFRESH_TOKEN_VALUE, refreshToken);
+
+        String token = tokenResponse.get(AuthGolabalProperty.OAUTH2_GET_TOKEN_USERINFO);
+        if (StringUtils.isEmpty(token)) {
+            throw new OperationFailureException(operr("configured OAuth2 identity token is missing"));
+        }
         String authorization = Base64.encodeBase64String(String.format("%s:%s", client.getClientId(), client.getClientSecret()).getBytes());
 
         MultiValueMap<String, String> httpMap = generateTokenIntrospect(token);
@@ -290,11 +298,6 @@ public class OAuth2ManagerImpl implements RenewSessionPreAuthExtensionPoint, Log
             sendResponse(OAuth2Constants.AUTH_RESPONSE_SUCCESS, "accecc_token or id_token active is false", response);
             return;
         }
-        Map<String, String> tokenResponse = new HashMap<>();
-        tokenResponse.put(OAuth2Constants.ACCESS_TOKEN_VALUE, accessToken);
-        tokenResponse.put(OAuth2Constants.ID_TOKEN_VALUE, idToken);
-        tokenResponse.put(OAuth2Constants.REFRESH_TOKEN_VALUE, refreshToken);
-
         loginZStack(tokenResponse, client, cache, null, request, response);
     }
 
