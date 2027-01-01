@@ -2,6 +2,9 @@ package org.zstack.test.integration.kvm.host
 
 import org.zstack.core.convert.PasswordConverter
 import org.zstack.core.db.Q
+import org.zstack.core.db.DatabaseFacade
+import org.zstack.core.encrypt.EncryptRSA
+import javax.crypto.spec.SecretKeySpec
 import org.zstack.core.db.SQL
 import org.zstack.core.encrypt.EncryptFacade
 import org.zstack.core.encrypt.EncryptFacadeImpl
@@ -209,10 +212,64 @@ class HostPasswordEncryptCase extends SubCase {
     }
 
 
+    void testPersistenceFailure() {
+        DatabaseFacade dbf = bean(DatabaseFacade)
+        def host = env.inventoryByName("kvm1") as HostInventory
+        updateGlobalConfig {
+            category = EncryptGlobalConfig.CATEGORY
+            name = EncryptGlobalConfig.ENABLE_PASSWORD_ENCRYPT.name
+            value = "LocalEncryption"
+        }
+        try {
+            // Normal positive control on a disposable simulator host.
+            def entity = dbf.findByUuid(host.uuid, KVMHostVO.class)
+            entity.password = "synthetic-valid-update"
+            entity.description = "synthetic-valid-description"
+            dbf.update(entity)
+            assert Q.New(KVMHostVO.class).select(KVMHostVO_.password)
+                    .eq(KVMHostVO_.uuid, host.uuid).findValue() == "synthetic-valid-update"
+            assert dbf.findByUuid(host.uuid, KVMHostVO.class).description == "synthetic-valid-description"
+            println("F14 normal persistence control passed")
+
+            // Inject a provider-side encryption failure only in this test JVM.
+            def keyField = EncryptRSA.class.getDeclaredField("key2")
+            keyField.accessible = true
+            def previousKey = keyField.get(null)
+            assert previousKey != null
+            def attempted = dbf.findByUuid(host.uuid, KVMHostVO.class)
+            attempted.password = "synthetic-failed-update"
+            attempted.description = "synthetic-failed-description"
+            boolean rejected = false
+            try {
+                keyField.set(null, new SecretKeySpec(new byte[1], "AES"))
+                dbf.update(attempted)
+            } catch (RuntimeException expected) {
+                rejected = true
+            } finally {
+                keyField.set(null, previousKey)
+            }
+            def persisted = dbf.findByUuid(host.uuid, KVMHostVO.class)
+            boolean passwordUnchanged = persisted.password == "synthetic-valid-update"
+            boolean descriptionUnchanged = persisted.description == "synthetic-valid-description"
+            println("F14 write rejected=" + rejected)
+            println("F14 password unchanged=" + passwordUnchanged)
+            println("F14 description unchanged=" + descriptionUnchanged)
+            assert rejected && passwordUnchanged && descriptionUnchanged :
+                    "Encryption failure must reject the entire persistence operation"
+        } finally {
+            updateGlobalConfig {
+                category = EncryptGlobalConfig.CATEGORY
+                name = EncryptGlobalConfig.ENABLE_PASSWORD_ENCRYPT.name
+                value = "None"
+            }
+        }
+    }
+
     @Override
     void test() {
         env.create {
             testHostPasswordEncrypt()
+            testPersistenceFailure()
         }
     }
 }
