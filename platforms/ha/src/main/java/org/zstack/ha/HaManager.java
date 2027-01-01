@@ -83,6 +83,7 @@ public class HaManager extends AbstractService implements Component, HaCompletio
     private DatabaseFacade dbf;
     @Autowired
     private RESTFacade restf;
+    private SyncHttpCallHandler<HaCommands.ReportVmSurvivedFencerCmd> survivedFencerHandler;
     @Autowired
     private VmHaVOUpdater vmHAExecutor;
     @Autowired
@@ -137,6 +138,25 @@ public class HaManager extends AbstractService implements Component, HaCompletio
             // TODO: start HA (send message or start HA GC job)
             return null;
         });
+
+        survivedFencerHandler = cmd -> {
+            if (cmd.vmUuids == null || cmd.vmUuids.isEmpty()) {
+                return null;
+            }
+
+            logger.warn(String.format("VMs%s are still running on the host[uuid:%s] although it lost the primary storage[uuid:%s] and tried to kill them",
+                    cmd.vmUuids, cmd.hostUuid, cmd.primaryStorageUuid));
+
+            VmHaCanonicalEvents.VMHaSelfFencerTriggeredData data = new VmHaCanonicalEvents.VMHaSelfFencerTriggeredData();
+            data.setHostUuid(cmd.hostUuid);
+            data.setPrimaryStorageUuid(cmd.primaryStorageUuid);
+            data.setVmUuids(String.join(",", cmd.vmUuids));
+            data.setReason("the VMs cannot be killed after the host lost its storage; power off the host before starting them elsewhere");
+            evtf.fire(VmHaCanonicalEvents.VM_SURVIVED_FENCER_PATH, data);
+            return null;
+        };
+        restf.registerSyncHttpCallHandler(HaCommands.ReportVmSurvivedFencerCmd.PATH,
+                HaCommands.ReportVmSurvivedFencerCmd.class, survivedFencerHandler);
 
         restf.registerSyncHttpCallHandler(KVMConstant.KVM_REQUEST_MAINTAIN_HOST, KVMAgentCommands.ReportHostMaintainCmd.class, cmd -> {
             ChangeHostStateMsg cmsg = new ChangeHostStateMsg();
@@ -459,6 +479,10 @@ public class HaManager extends AbstractService implements Component, HaCompletio
 
     @Override
     public boolean stop() {
+        if (survivedFencerHandler != null) {
+            restf.unregisterSyncHttpCallHandler(HaCommands.ReportVmSurvivedFencerCmd.PATH, survivedFencerHandler);
+            survivedFencerHandler = null;
+        }
         return true;
     }
 

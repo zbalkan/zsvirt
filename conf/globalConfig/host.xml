@@ -135,4 +135,11 @@
         <type>java.lang.Integer</type>
     </config>
 
+    <config>
+        <category>host</category>
+        <name>deletion.checkHostOff</name>
+        <description>If true, refuse to delete an unreachable host that may still run VMs, unless its BMC reports that it is powered off or the deletion mode is Enforcing</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
 </globalConfig>

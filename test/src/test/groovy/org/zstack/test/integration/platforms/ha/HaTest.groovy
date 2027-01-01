@@ -19,7 +19,7 @@ class HaTest extends Test {
         runSubCases()
     }
 
-    static EnvSpec normal() {
+    static EnvSpec normal(boolean thirdHost = false) {
         return makeEnv {
             sftpBackupStorage {
                 name = "sftp"
@@ -58,6 +58,17 @@ class HaTest extends Test {
                         password = "password"
                         totalMem = gb(256)
                         totalCpu = 256
+                    }
+
+                    if (thirdHost) {
+                        kvm {
+                            name = "kvm3"
+                            managementIp = "127.0.0.3"
+                            username = "root"
+                            password = "password"
+                            totalMem = gb(256)
+                            totalCpu = 256
+                        }
                     }
 
                     attachPrimaryStorage("nfs")

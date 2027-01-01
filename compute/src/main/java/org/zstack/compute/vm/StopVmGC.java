@@ -32,6 +32,10 @@ public class StopVmGC extends EventBasedGarbageCollector {
     @GC
     public String stopType;
 
+    public static String getGCNamePrefix(String vmUuid) {
+        return String.format("gc-stop-vm-%s-", vmUuid);
+    }
+
     @Override
     protected void triggerNow(GCCompletion completion) {
         if (!dbf.isExist(hostUuid, HostVO.class)) {
@@ -76,6 +80,8 @@ public class StopVmGC extends EventBasedGarbageCollector {
                 ChangeVmStateMsg cmsg = new ChangeVmStateMsg();
                 cmsg.setVmInstanceUuid(inventory.getUuid());
                 cmsg.setStateEvent(VmInstanceStateEvent.stopped.toString());
+                // the VM may have been started on another host while this job was waiting
+                cmsg.setHostUuid(hostUuid);
                 bus.makeTargetServiceIdByResourceUuid(cmsg, VmInstanceConstant.SERVICE_ID, inventory.getUuid());
                 bus.send(cmsg, new CloudBusCallBack(trigger) {
                     @Override

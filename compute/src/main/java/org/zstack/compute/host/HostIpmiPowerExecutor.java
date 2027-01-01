@@ -3,13 +3,17 @@ package org.zstack.compute.host;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.zstack.core.CoreGlobalProperty;
 import org.zstack.core.db.DatabaseFacade;
+import org.zstack.core.db.Q;
 import org.zstack.core.defer.Defer;
 import org.zstack.core.defer.Deferred;
 import org.zstack.header.core.Completion;
 import org.zstack.header.errorcode.ErrorCode;
+import org.zstack.header.host.BmcIdentity;
 import org.zstack.header.host.HostIpmiVO;
 import org.zstack.header.host.HostPowerStatus;
 import org.zstack.header.host.HostVO;
+import org.zstack.header.tag.SystemTagVO;
+import org.zstack.header.tag.SystemTagVO_;
 import org.zstack.utils.DebugUtils;
 import org.zstack.utils.ShellResult;
 import org.zstack.utils.ShellUtils;
@@ -17,6 +21,8 @@ import org.zstack.utils.Utils;
 import org.zstack.utils.data.Pair;
 import org.zstack.utils.logging.CLogger;
 import org.zstack.utils.path.PathUtil;
+
+import java.util.List;
 
 import static org.zstack.core.Platform.operr;
 
@@ -29,6 +35,7 @@ public abstract class HostIpmiPowerExecutor implements HostPowerExecutor {
     DatabaseFacade dbf;
 
     protected static HostPowerStatus mockedPowerStatus;
+    private static volatile BmcIdentity.Verification mockedIdentityVerification = BmcIdentity.Verification.UNKNOWN;
     protected static boolean mockFail = false;
 
     private static final CLogger logger = Utils.getLogger(HostIpmiPowerExecutor.class);
@@ -205,6 +212,91 @@ public abstract class HostIpmiPowerExecutor implements HostPowerExecutor {
                     ipmi.getUuid(), ipmi.getIpmiAddress())
                     .withException(rst.getStderr()));
         }
+    }
+
+    /**
+     * Read-only identity qualification. No cached power state can establish identity.
+     * Test environments must not contact a real management controller.
+     */
+    public static BmcIdentity.Verification verifyIdentity(HostVO host) {
+        if (host == null) {
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+        if (CoreGlobalProperty.UNIT_TEST_ON) {
+            return mockedIdentityVerification;
+        }
+        if (isIpmiUnConfigured(host.getIpmi())) {
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+        try {
+            List<SystemTagVO> tags = Q.New(SystemTagVO.class)
+                    .eq(SystemTagVO_.resourceType, HostVO.class.getSimpleName())
+                    .eq(SystemTagVO_.inherent, true)
+                    .like(SystemTagVO_.tag, "bmcGuid::%").list();
+            ShellResult result = IPMIToolCaller.fromHostVo(host).runWithResult("mc guid");
+            if (result.getRetCode() != 0) {
+                return BmcIdentity.Verification.UNKNOWN;
+            }
+            return verifyIdentityEvidence(host.getUuid(), tags, BmcIdentity.parseGuidOutput(result.getStdout()));
+        } catch (Exception e) {
+            logger.warn(String.format("BMC identity evidence unavailable for host[uuid:%s]", host.getUuid()));
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+    }
+
+    /** Evaluate an inventory snapshot independently of transport and power actions. */
+    public static BmcIdentity.Verification verifyIdentityEvidence(String hostUuid, List<SystemTagVO> tags, String observed) {
+        if (hostUuid == null || tags == null) {
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+
+        final String prefix = "bmcGuid::";
+        String expected = BmcIdentity.UNKNOWN;
+        int localRecords = 0;
+        for (SystemTagVO tag : tags) {
+            if (tag == null || !tag.isInherent() || !HostVO.class.getSimpleName().equals(tag.getResourceType())
+                    || tag.getTag() == null || !tag.getTag().startsWith(prefix)) {
+                continue;
+            }
+            if (hostUuid.equals(tag.getResourceUuid())) {
+                localRecords++;
+                expected = BmcIdentity.normalize(tag.getTag().substring(prefix.length()));
+            }
+        }
+        if (localRecords != 1 || BmcIdentity.UNKNOWN.equals(expected)) {
+            return BmcIdentity.Verification.UNKNOWN;
+        }
+
+        final String identity = expected;
+        long owners = tags.stream()
+                .filter(tag -> tag != null && tag.isInherent() && HostVO.class.getSimpleName().equals(tag.getResourceType()))
+                .filter(tag -> tag.getTag() != null && tag.getTag().startsWith(prefix))
+                .filter(tag -> identity.equals(BmcIdentity.normalize(tag.getTag().substring(prefix.length()))))
+                .map(SystemTagVO::getResourceUuid).distinct().count();
+        return BmcIdentity.verify(expected, observed, owners);
+    }
+
+    /** A power status is usable as HA evidence only after identity is established. */
+    public static HostPowerStatus getVerifiedPowerStatus(HostVO host) {
+        if (verifyIdentity(host) != BmcIdentity.Verification.VERIFIED) {
+            return HostPowerStatus.POWER_UNKNOWN;
+        }
+        try {
+            HostPowerStatus status = getPowerStatus(host.getIpmi());
+            return verifyIdentity(host) == BmcIdentity.Verification.VERIFIED
+                    ? status : HostPowerStatus.POWER_UNKNOWN;
+        } catch (Exception e) {
+            logger.warn(String.format("BMC power evidence unavailable for host[uuid:%s]", host.getUuid()));
+            return HostPowerStatus.POWER_UNKNOWN;
+        }
+    }
+
+    /** Explicit simulator fixture, never used outside unit-test mode. */
+    public static void setMockedIdentityVerification(BmcIdentity.Verification result) {
+        if (!CoreGlobalProperty.UNIT_TEST_ON) {
+            throw new IllegalStateException("BMC identity fixtures are only supported in unit tests");
+        }
+        mockedIdentityVerification = result == null ? BmcIdentity.Verification.UNKNOWN : result;
     }
 
     public static boolean isIpmiUnConfigured(HostIpmiVO ipmi) {

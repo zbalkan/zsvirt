@@ -73,7 +73,7 @@ public class VmStopOnHypervisorFlow extends NoRollbackFlow {
                     gc.stopType = msg.getType();
                     gc.inventory = spec.getVmInventory();
                     gc.hostUuid = spec.getVmInventory().getHostUuid();
-                    gc.NAME = String.format("gc-stop-vm-%s-%s-on-host-%s", gc.inventory.getUuid(),
+                    gc.NAME = String.format("%s%s-on-host-%s", StopVmGC.getGCNamePrefix(gc.inventory.getUuid()),
                             gc.inventory.getName(), gc.hostUuid);
                     gc.submit();
 

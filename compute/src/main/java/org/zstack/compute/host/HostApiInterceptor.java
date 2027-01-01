@@ -18,6 +18,9 @@ import org.zstack.header.apimediator.ApiMessageInterceptionException;
 import org.zstack.header.apimediator.GlobalApiMessageInterceptor;
 import org.zstack.header.apimediator.StopRoutingException;
 import org.zstack.header.host.*;
+import org.zstack.header.vm.VmInstanceVO;
+import org.zstack.header.vm.VmInstanceVO_;
+import org.zstack.header.message.APIDeleteMessage;
 import org.zstack.header.message.APIMessage;
 import org.zstack.utils.ShellResult;
 import org.zstack.utils.ShellUtils;
@@ -101,6 +104,28 @@ public class HostApiInterceptor implements GlobalApiMessageInterceptor {
             bus.publish(evt);
             throw new StopRoutingException();
         }
+
+        if (HostGlobalConfig.DELETION_CHECK_HOST_OFF.value(Boolean.class) && msg.getDeletionMode() != APIDeleteMessage.DeletionMode.Enforcing) {
+            checkHostOffBeforeDeletion(dbf.findByUuid(msg.getUuid(), HostVO.class));
+        }
+    }
+
+    /**
+     * Deleting a host marks its VMs as Stopped, so they can start elsewhere. If the host
+     * cannot be reached, its VMs may still be running.
+     */
+    private void checkHostOffBeforeDeletion(HostVO host) {
+        if (host == null || host.getStatus() == HostStatus.Connected) {
+            return;
+        }
+
+        long vms = Q.New(VmInstanceVO.class).eq(VmInstanceVO_.hostUuid, host.getUuid()).count();
+        if (vms == 0 || HostIpmiPowerExecutor.getVerifiedPowerStatus(host) == HostPowerStatus.POWER_OFF) {
+            return;
+        }
+
+        throw new ApiMessageInterceptionException(operr("the host[uuid:%s, name:%s] cannot be reached and %d VMs may still be running on it. " +
+                "Make sure that it is powered off, then delete it with deleteMode[Enforcing]", host.getUuid(), host.getName(), vms));
     }
 
     private void validate(APIUpdateHostMsg msg) {

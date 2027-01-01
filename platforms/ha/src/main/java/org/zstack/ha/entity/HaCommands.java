@@ -65,6 +65,13 @@ public class HaCommands {
         public String hostUuid;
     }
 
+    public static class ReportVmSurvivedFencerCmd extends AgentCommand {
+        public static final String PATH = HaConstants.KVM_REPORT_VM_SURVIVED_FENCER_EVENT;
+        public String hostUuid;
+        public String primaryStorageUuid;
+        public List<String> vmUuids = new ArrayList<>();
+    }
+
     public static class ReportVmSelfFencerTuple {
         public String vmUuid;
         public String fencerName;

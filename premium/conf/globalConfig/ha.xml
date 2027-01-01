@@ -154,4 +154,25 @@
         <type>java.lang.Integer</type>
         <defaultValue>60</defaultValue>
     </config>
+    <config>
+        <category>ha</category>
+        <name>host.check.requireStorageEvidence</name>
+        <description>If true, a host is considered dead only if at least one storage-based check confirms that its heartbeat has stopped. Network checks alone do not start HA</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
+    <config>
+        <category>ha</category>
+        <name>vm.start.requireStopProof</name>
+        <description>If true, HA starts a VM only after its previous host has reported the VM as stopped, or the verified BMC of that host reports that it is powered off. If the previous host is unknown or its record has been removed, automatic recovery waits for operator intervention. A recorded Stopped state alone is not sufficient proof.</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
+    <config>
+        <category>ha</category>
+        <name>host.powerOffWhenDead</name>
+        <description>If true, HA powers off a dead host through its BMC and waits until it is off before starting its VMs elsewhere. Skipped if more than one host of the cluster is unreachable. Enabling this setting also requires stop proof for HA starts</description>
+        <type>java.lang.Boolean</type>
+        <defaultValue>false</defaultValue>
+    </config>
 </globalConfig>

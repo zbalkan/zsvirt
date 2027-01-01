@@ -3,6 +3,14 @@ package org.zstack.ha.fencers;
 import org.springframework.beans.factory.annotation.Autowire;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Configurable;
+import org.zstack.header.message.MessageReply;
+import org.zstack.header.host.ShutdownHostMsg;
+import org.zstack.header.host.HostStatus;
+import org.zstack.header.host.HostPowerManagementMethod;
+import org.zstack.header.host.HostConstant;
+import org.zstack.core.cloudbus.CloudBusCallBack;
+import org.zstack.compute.host.HostIpmiPowerExecutor;
+import org.zstack.header.host.BmcIdentity;
 import org.zstack.core.cloudbus.CloudBus;
 import org.zstack.core.componentloader.PluginRegistry;
 import org.zstack.core.db.DatabaseFacade;
@@ -359,7 +367,12 @@ public class HaKvmWorker implements HaHypervisorWorker {
         final Report report = generateReport(hostUuid);
         String reason = vmHAExecutor.findVmFencedReason(completion.getVmUuid());
         if (report.alive == AliveLevel.MayDied) {
-            startHa(hostUuid, reason == null ? report.evidence : reason, completion);
+            powerOffDeadHost(hostUuid, new NoErrorCompletion(completion) {
+                @Override
+                public void done() {
+                    startHa(hostUuid, reason == null ? report.evidence : reason, completion);
+                }
+            });
             return;
         } else if (report.alive == AliveLevel.MustAlive && !report.aliveVmUuids.contains(completion.getVmUuid())) {
             startHa(hostUuid, reason == null ? i18n("vm is not active on storage") : reason, completion);
@@ -373,6 +386,58 @@ public class HaKvmWorker implements HaHypervisorWorker {
         logger.warn(String.format("[HA Worker]: failed to check the status of host %s, for vm %s, error: %s",
                 hostUuid, c.getVmUuid(), e.toString()));
         c.fail(e);
+    }
+
+    /**
+     * Best effort. Whether HA may go on without a confirmed power-off is decided by
+     * {@link org.zstack.ha.HaStopProofChecker}.
+     */
+    private void powerOffDeadHost(String hostUuid, NoErrorCompletion completion) {
+        if (!HaGlobalConfig.POWER_OFF_DEAD_HOST.value(Boolean.class)) {
+            completion.done();
+            return;
+        }
+
+        HostVO host = dbf.findByUuid(hostUuid, HostVO.class);
+        if (host == null || host.getStatus() != HostStatus.Disconnected || HostIpmiPowerExecutor.isIpmiUnConfigured(host.getIpmi())) {
+            completion.done();
+            return;
+        }
+
+        // Losing several hosts at once points to a network problem, not to dead hosts.
+        long unreachable = Q.New(HostVO.class)
+                .eq(HostVO_.clusterUuid, host.getClusterUuid())
+                .eq(HostVO_.status, HostStatus.Disconnected)
+                .count();
+        if (unreachable > 1) {
+            logger.warn(String.format("[HA Worker]: %d hosts of the cluster[uuid:%s] are unreachable, do not power off the host[uuid:%s]",
+                    unreachable, host.getClusterUuid(), hostUuid));
+            completion.done();
+            return;
+        }
+
+        if (HostIpmiPowerExecutor.verifyIdentity(host) != BmcIdentity.Verification.VERIFIED) {
+            logger.warn(String.format("[HA Worker]: unverified BMC identity for host[uuid:%s], skip power-off", hostUuid));
+            completion.done();
+            return;
+        }
+
+        logger.warn(String.format("[HA Worker]: power off the dead host[uuid:%s, name:%s]", hostUuid, host.getName()));
+        ShutdownHostMsg msg = new ShutdownHostMsg();
+        msg.setUuid(hostUuid);
+        msg.setMethod(HostPowerManagementMethod.IPMI);
+        msg.setForce(true);
+        msg.setRequireVerifiedBmc(true);
+        bus.makeTargetServiceIdByResourceUuid(msg, HostConstant.SERVICE_ID, hostUuid);
+        bus.send(msg, new CloudBusCallBack(completion) {
+            @Override
+            public void run(MessageReply reply) {
+                if (!reply.isSuccess()) {
+                    logger.warn(String.format("[HA Worker]: the host[uuid:%s] is not confirmed to be off, %s", hostUuid, reply.getError()));
+                }
+                completion.done();
+            }
+        });
     }
 
     private void startHa(String hostUuid, String reason, HaCompletion completion) {
@@ -471,6 +536,10 @@ public class HaKvmWorker implements HaHypervisorWorker {
             if (ratio >= threshold) {
                 report.alive = AliveLevel.Alive;
                 report.evidence = i18n("the host[uuid:%s] is alive, no HA required. The host will be reconnected soon", hostUuid);
+            } else if (HaGlobalConfig.REQUIRE_STORAGE_EVIDENCE.value(Boolean.class)
+                    && context.items.stream().noneMatch(it -> it.error != null && it.error.isError(HaErrors.HEARTBEAT_NOT_UPDATED))) {
+                report.alive = AliveLevel.Alive;
+                report.evidence = i18n("no storage check can confirm that the host[uuid:%s] is dead, HA is not started", hostUuid);
             } else {
                 String errorDetails = "\n\t" + String.join("\n\t",
                         transform(context.items, it -> it.checkerName + ": " + it.alive + ((it.error == null) ? "" : it.error.getDetails())));

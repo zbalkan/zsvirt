@@ -65,4 +65,13 @@ public class HaGlobalConfig {
     @GlobalConfigValidation(min = 1)
     public static GlobalConfig HA_SYNC_SELF_FENCER_INTERVAL = new GlobalConfig(CATEGORY, "selfFencer.sync.interval");
 
+
+    @GlobalConfigValidation
+    public static GlobalConfig REQUIRE_STORAGE_EVIDENCE = new GlobalConfig(CATEGORY, "host.check.requireStorageEvidence");
+
+    @GlobalConfigValidation
+    public static GlobalConfig REQUIRE_STOP_PROOF = new GlobalConfig(CATEGORY, "vm.start.requireStopProof");
+
+    @GlobalConfigValidation
+    public static GlobalConfig POWER_OFF_DEAD_HOST = new GlobalConfig(CATEGORY, "host.powerOffWhenDead");
 }

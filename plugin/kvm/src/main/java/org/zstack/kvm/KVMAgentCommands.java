@@ -6,6 +6,7 @@ import org.zstack.header.HasThreadContext;
 import org.zstack.header.agent.CancelCommand;
 import org.zstack.header.core.validation.Validation;
 import org.zstack.header.host.BlockDevices;
+import org.zstack.header.host.BmcIdentity;
 import org.zstack.header.host.HostNUMANode;
 import org.zstack.header.host.Sensor;
 import org.zstack.header.host.VmNicRedirectConfig;
@@ -783,6 +784,7 @@ public class KVMAgentCommands {
         private String biosVersion;
         private String biosReleaseDate;
         private String bmcVersion;
+        private String bmcGuid;
         private String uptime;
         private String memorySlotsMaximum;
         private String cpuCache;
@@ -1016,6 +1018,14 @@ public class KVMAgentCommands {
 
         public void setBmcVersion(String bmcVersion) {
             this.bmcVersion = bmcVersion;
+        }
+
+        public String getBmcGuid() {
+            return BmcIdentity.normalize(bmcGuid);
+        }
+
+        public void setBmcGuid(String bmcGuid) {
+            this.bmcGuid = bmcGuid;
         }
 
         public String getUptime() {
