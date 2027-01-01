@@ -176,6 +176,21 @@ class OAuthAccountLifecycleCase extends SubCase {
                 setState("Enabled")
             }
             assert results.every { it } : "Both account mapping formats must enforce the account-state contract"
+
+            // Positive control: an enabled historical account still migrates normally.
+            seedMapping("::" + accountUuid)
+            def beforeMigration = sessions()
+            def migratedResponse = Mockito.mock(HttpServletResponse)
+            Mockito.when(migratedResponse.getWriter()).thenReturn(new PrintWriter(new StringWriter()))
+            manager.oauth2Redirect(request, migratedResponse)
+            Mockito.verify(migratedResponse).sendRedirect(Mockito.anyString())
+            assert (sessions() - beforeMigration).size() == 1
+            assert Q.New(AccountThirdPartyAccountSourceRefVO.class)
+                    .eq(AccountThirdPartyAccountSourceRefVO_.accountUuid, accountUuid)
+                    .eq(AccountThirdPartyAccountSourceRefVO_.accountSourceUuid, clientUuid)
+                    .select(AccountThirdPartyAccountSourceRefVO_.credentials).findValue() == subject
+            println("F06 enabled historical migration passed")
+
         } finally {
             server.stop(0)
         }
