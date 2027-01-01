@@ -2,7 +2,7 @@ name: Simulator cases
 
 on:
   push:
-    branches: ["ci/shared-block-topology-simulator-v2"]
+    branches: ["ci/sharedblock-admission-positive"]
 
 permissions:
   contents: read
@@ -58,7 +58,7 @@ jobs:
         run: sudo mkdir -p /var/lib/zstack && sudo chown -R "$USER" /var/lib/zstack
       - name: Run cases
         env:
-          RELATED: SharedBlockTimeoutResponseCase SharedBlockWatchdogTopologyCase
+          RELATED: SharedBlockTimeoutResponseCase SharedBlockWatchdogTopologyCase SharedBlockWatchdogAdmissionCase
         run: |
           failed=0
           for c in $RELATED; do
