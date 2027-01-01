@@ -50,6 +50,7 @@ class OAuthLoginContractCase extends SubCase {
     }
 
     private void testOrdinaryLogin() {
+        assert AuthGolabalProperty.OAUTH2_GET_TOKEN_USERINFO == "access_token"
         String username = "oauth-fixture-user"
         String subject = "oauth-fixture-subject"
         Algorithm algorithm = Algorithm.HMAC256("isolated-test-provider-only")
@@ -79,7 +80,7 @@ class OAuthLoginContractCase extends SubCase {
                 String token = form["token"]
                 String kind = token == accessToken ? "access" : token == idToken ? "id" : "unknown"
                 observed.set(kind)
-                byte[] response = (kind == "unknown" ? '{"active":false}' : '{"active":true}').getBytes("UTF-8")
+                byte[] response = (kind == "access" ? '{"active":true}' : '{"active":false}').getBytes("UTF-8")
                 exchange.responseHeaders.set("Content-Type", "application/json")
                 exchange.sendResponseHeaders(200, response.length)
                 exchange.responseBody.write(response)
@@ -118,6 +119,8 @@ class OAuthLoginContractCase extends SubCase {
 
             String accountUuid = Q.New(AccountVO.class).eq(AccountVO_.name, username)
                     .select(AccountVO_.uuid).findValue()
+            println("F01 access-token introspection=" + (observed.get() == "access"))
+            println("F01 ordinary login resolved account=" + (accountUuid != null))
             assert accountUuid != null : "Ordinary OAuth login must resolve the fixture account"
             assert Q.New(SessionVO.class).eq(SessionVO_.accountUuid, accountUuid).isExists()
             Mockito.verify(response).sendRedirect(Mockito.anyString())
