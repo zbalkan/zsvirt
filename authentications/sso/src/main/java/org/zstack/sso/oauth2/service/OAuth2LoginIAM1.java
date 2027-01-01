@@ -99,6 +99,10 @@ public class OAuth2LoginIAM1 implements OAuth2Login {
         }
 
         String accountUuid = accountList.get(0);
+        ErrorCode ec = checkIfAccountIsBlocked(accountUuid);
+        if (ec != null) {
+            return ErrorableValue.ofErrorCode(ec);
+        }
         SQL.New(AccountThirdPartyAccountSourceRefVO.class)
                 .eq(AccountThirdPartyAccountSourceRefVO_.accountUuid, accountUuid)
                 .eq(AccountThirdPartyAccountSourceRefVO_.accountSourceUuid, token.clientUuid)
