@@ -657,7 +657,10 @@ public class RestServer implements Component, CloudBusEventListener {
             StringBuilder sb = new StringBuilder(String.format("[ID: %s, Method: %s] Request from %s (to %s), ",
                     req.getSession().getId(), req.getMethod(),
                     req.getRemoteHost(), UriUtils.decode(req.getRequestURI(), "UTF-8")));
-            sb.append(String.format(" Headers: %s,", JSONObjectUtil.toJsonString(entity.getHeaders())));
+            HttpHeaders logHeaders = new HttpHeaders();
+            logHeaders.putAll(entity.getHeaders());
+            logHeaders.remove(HttpHeaders.AUTHORIZATION);
+            sb.append(String.format(" Headers: %s,", JSONObjectUtil.toJsonString(logHeaders)));
             if (req.getQueryString() != null && !req.getQueryString().isEmpty()) {
                 sb.append(String.format(" Query: %s,", UriUtils.decode(req.getQueryString(), "UTF-8")));
             }
