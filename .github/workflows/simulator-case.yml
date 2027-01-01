@@ -1,0 +1,83 @@
+name: REST trace contract
+
+on:
+  push:
+    branches: ["ci/rest-auth-log-contract"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      MAVEN_OPTS: -Xmx4g
+    services:
+      db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: throwaway
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+          cache: maven
+      - name: Use Maven 3.9 (newer versions reject duplicate POM entries)
+        run: |
+          curl -fsSL https://archive.apache.org/dist/maven/maven-3/3.9.11/binaries/apache-maven-3.9.11-bin.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/apache-maven-3.9.11/bin" >> "$GITHUB_PATH"
+      - name: Configure database
+        run: |
+          mysql -h127.0.0.1 -P3307 -uroot -pthrowaway -e "set global sql_mode='NO_ENGINE_SUBSTITUTION'; set global character_set_server=utf8; set global collation_server=utf8_general_ci; set global max_connections=1000;"
+      - name: Point tests at the database container
+        run: |
+          for f in $(git ls-files 'test/src/test/resources/zstack.properties' 'tests/test-simple/src/test/resources/zstack.properties'); do
+            sed -i 's#^DB.url=.*#DB.url=jdbc:mysql://localhost:3307/#; s#^DB.password=.*#DB.password=throwaway#' "$f"
+          done
+      - name: Build
+        run: |
+          if ! mvn -B -ntp -T2 -pl test,tests/test-simple -am -DskipTests -Djacoco.skip=true install > "$RUNNER_TEMP/build.log" 2>&1; then
+            grep -E 'BUILD FAILURE|COMPILATION ERROR|\[ERROR\]' "$RUNNER_TEMP/build.log" | tail -40 || true
+            exit 1
+          fi
+          echo "Build passed"
+      - name: Directory that the management node writes to
+        run: sudo mkdir -p /var/lib/zstack && sudo chown -R "$USER" /var/lib/zstack
+      - name: Run cases
+        env:
+          RELATED: RestAuthLogContractCase
+        run: |
+          failed=0
+          for c in $RELATED; do
+            f=$(git ls-files "*/$c.groovy" | head -1)
+            if [ -z "$f" ]; then
+              echo "CASE $c MISSING" | tee -a "$GITHUB_STEP_SUMMARY"
+              failed=1; continue
+            fi
+            m=${f%%/src/*}
+            if (cd "$m" && mvn -B -ntp test -Djacoco.skip=true -Dtest="$c" -DfailIfNoTests=true) > "$c.log" 2>&1; then
+              echo "CASE $c PASS" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              failed=1; echo "CASE $c FAIL" | tee -a "$GITHUB_STEP_SUMMARY"
+              grep -nE -A14 "AssertionError|Assertion failed|Unable to deploy|COMPILATION ERROR|Caused by" "$c.log" | cut -c1-240 | head -60 || true
+              grep -nE -m 5 'AssertionError|Assertion failed|COMPILATION ERROR|Unable to deploy' "$c.log" | cut -c1-240 >> "$GITHUB_STEP_SUMMARY" || true
+              echo "--- state history"; grep -E "changed state from|changed status from|status from|HA Worker\]: power|start(ing)? HA|HaStartVm|successfully start vm|reconnect" "$c.log" | tail -30 | cut -c1-300 || true
+              echo "--- last warnings"; grep -E " (WARN|ERROR) |\[ERROR\]|error.location" "$c.log" | tail -12 | cut -c1-400 || true
+            fi
+            grep -F 'F04 ' "$c.log" | tail -10 || true
+            grep -E 'Tests run:|BUILD SUCCESS|BUILD FAILURE' "$c.log" | tail -15 || true
+          done
+          exit $failed
