@@ -1,6 +1,10 @@
 package org.zstack.test.integration.platforms.ha.dead
 
 import org.springframework.http.HttpEntity
+import org.zstack.core.db.SQL
+import org.zstack.header.host.HostStatus
+import org.zstack.header.host.HostVO
+import org.zstack.header.host.HostVO_
 import org.zstack.header.Constants
 import org.zstack.header.core.FutureReturnValueCompletion
 import org.zstack.header.core.ReturnValueCompletion
@@ -115,8 +119,40 @@ class SharedBlockWatchdogTopologyCase extends SubCase {
             failedHosts.clear()
             assert invoke("verifyWatchdogTopology", storageUuid, target).success
             assertFullProbe()
+            // The simulator retains a valid runtime report for every host.
+            // Vary only the manager's recorded host state; this is not physical
+            // fencing or a storage-ownership observation.
+            assert dbFindByUuid(peer, HostVO.class).status == HostStatus.Connected
+            try {
+                setHostStatus(peer, HostStatus.Disconnected)
+                assertRefused(invoke("verifyWatchdogTopology", storageUuid, target), "UNKNOWN_RUNTIME")
+                assert probes.toSet() == (hosts - peer)
+                probes.clear()
+            } finally {
+                setHostStatus(peer, HostStatus.Connected)
+            }
+            assert invoke("verifyWatchdogTopology", storageUuid, target).success
+            assertFullProbe()
+
+            // The host currently going through connection has a different
+            // lifecycle from the other participants. Exercise preflight only.
+            assert dbFindByUuid(target, HostVO.class).status == HostStatus.Connected
+            try {
+                setHostStatus(target, HostStatus.Connecting)
+                assert invoke("verifyWatchdogTopology", storageUuid, target).success
+                assertFullProbe()
+            } finally {
+                setHostStatus(target, HostStatus.Connected)
+            }
+
             assert mutationCalls.get() == 0
         }
+    }
+
+    void setHostStatus(String host, HostStatus status) {
+        SQL.New(HostVO.class).eq(HostVO_.uuid, host)
+                .set(HostVO_.status, status).update()
+        assert dbFindByUuid(host, HostVO.class).status == status
     }
 
     FutureReturnValueCompletion invoke(String name, String... args) {

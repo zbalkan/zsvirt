@@ -2,7 +2,7 @@ name: Simulator cases
 
 on:
   push:
-    branches: ["ci/sharedblock-admission-recovery"]
+    branches: ["ci/sharedblock-host-lifecycle"]
 
 permissions:
   contents: read
