@@ -170,7 +170,6 @@ public class RBACAPIRequestChecker implements APIRequestChecker {
 
         final Map<String, List<RolePolicyVO>> rolePoliciesMap = groupBy(policies, RolePolicyVO::getRoleUuid);
 
-        OUT_LOOP:
         for (List<RolePolicyVO> policiesToCheck : rolePoliciesMap.values()) {
 
             // first: no wildcards   (".header.vm.APIStartVmInstanceMsg")
@@ -185,33 +184,11 @@ public class RBACAPIRequestChecker implements APIRequestChecker {
                 .thenComparingInt((RolePolicyVO p) -> -p.getActions().length())
                 .thenComparingInt((RolePolicyVO p) -> p.getEffect() == RolePolicyEffect.Exclude ? 0 : 1));
 
-            boolean allPoliciesWithoutResources = policiesToCheck.stream()
-                    .allMatch(policy -> isEmpty(policy.getResourceRefs()));
-
-            if (allPoliciesWithoutResources) {
-                for (RolePolicyVO policy : policiesToCheck) {
-                    if (policy.getEffect() == RolePolicyEffect.Exclude) {
-                        continue OUT_LOOP;
-                    }
-                    if (policy.getEffect() == RolePolicyEffect.Allow) {
-                        return true;
-                    }
-                }
-                continue;
-            }
-
             Map<String, Boolean> resourceTypeAllowMap = new HashMap<>();
-
-            RolePolicyVO last = new RolePolicyVO();
-            last.setEffect(RolePolicyEffect.Exclude);
-            policiesToCheck.add(last);
-
             for (RolePolicyVO policy : policiesToCheck) {
-                if (policy.getEffect() == RolePolicyEffect.Exclude) { // or find the last
-                    if (resourceTypeAllowMap.values().stream().allMatch(b -> b)) {
-                        return true;
-                    }
-                    continue OUT_LOOP;
+                if (policy.getEffect() == RolePolicyEffect.Exclude) {
+                    // A lower-priority policy cannot grant permission past this boundary.
+                    break;
                 }
 
                 if (policy.getEffect() == RolePolicyEffect.Allow) {
@@ -220,6 +197,12 @@ public class RBACAPIRequestChecker implements APIRequestChecker {
                     }
                     resourceTypeAllowMap.put(policy.getResourceType(), matchResource(policy));
                 }
+            }
+
+            // A role must have affirmative permission evidence. An empty map
+            // is not an allow decision, even though allMatch() would return true.
+            if (!resourceTypeAllowMap.isEmpty() && resourceTypeAllowMap.values().stream().allMatch(b -> b)) {
+                return true;
             }
         }
 

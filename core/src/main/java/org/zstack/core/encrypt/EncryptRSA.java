@@ -145,8 +145,7 @@ public class EncryptRSA {
 			byte[] base64EncryptData = Base64.encodeBase64(encryptData);
 			return decodeUTF8(base64EncryptData);
 		}catch (Exception e){
-			logger.debug(e.getMessage());
-			return password;
+			throw new IllegalStateException("Encryption failed", e);
 		}
 	}
 
@@ -161,8 +160,7 @@ public class EncryptRSA {
 			byte[] base64EncryptData = Base64.encodeBase64(encryptData);
 			return decodeUTF8(base64EncryptData);
 		}catch (Exception e){
-			logger.debug(e.getMessage());
-			return password;
+			throw new IllegalStateException("Encryption failed", e);
 		}
 	}
 
