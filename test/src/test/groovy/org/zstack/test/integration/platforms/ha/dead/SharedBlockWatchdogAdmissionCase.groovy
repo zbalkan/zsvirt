@@ -31,6 +31,7 @@ class SharedBlockWatchdogAdmissionCase extends SubCase {
     List<String> probes = Collections.synchronizedList([])
     List<SharedBlockKvmCommands.ConnectCmd> connections = Collections.synchronizedList([])
     Long returnedTimeout
+    Map<String, Long> runtime = Collections.synchronizedMap([:])
 
     @Override
     void setup() {
@@ -52,12 +53,14 @@ class SharedBlockWatchdogAdmissionCase extends SubCase {
             Set<String> hosts = ["kvm1", "kvm2", "kvm3"].collect {
                 (env.inventoryByName(it) as HostInventory).uuid
             } as Set
+            hosts.each { runtime[it] = 60L }
             String zoneId = env.inventoryByName("zone").uuid
             String resourceId = Platform.uuid
 
             env.simulator(SharedBlockKvmCommands.WATCHDOG_TIMEOUT_PATH) { HttpEntity<String> e ->
-                probes.add(e.headers.getFirst(Constants.AGENT_HTTP_HEADER_RESOURCE_UUID))
-                return new SharedBlockKvmCommands.WatchdogTimeoutRsp(runningWatchdogFireTimeout: 60L)
+                String host = e.headers.getFirst(Constants.AGENT_HTTP_HEADER_RESOURCE_UUID)
+                probes.add(host)
+                return new SharedBlockKvmCommands.WatchdogTimeoutRsp(runningWatchdogFireTimeout: runtime[host])
             }
             env.simulator(SharedBlockKvmCommands.CONNECT_PATH) { HttpEntity<String> e ->
                 def cmd = json(e.body, SharedBlockKvmCommands.ConnectCmd)
@@ -105,6 +108,34 @@ class SharedBlockWatchdogAdmissionCase extends SubCase {
                 assert connections.size() == 1
                 assert storageHostStatus() == PrimaryStorageHostStatus.Disconnected
 
+                // Cold start: no runtime evidence. A failed admission must not invoke
+                // the storage connection operation.
+                runtime.clear()
+                returnedTimeout = 60L
+                assertPreflightRefuses(hosts)
+
+                // Target initialisation alone is insufficient.
+                runtime[target] = 60L
+                assertPreflightRefuses(hosts)
+
+                // Explicit evidence for every participant, including a mismatch.
+                hosts.each { runtime[it] = 60L }
+                String peer = hosts.find { it != target }
+                runtime[peer] = 30L
+                assertPreflightRefuses(hosts)
+
+                // Simulate confirmed restoration of runtime evidence, not fencing
+                // or lock-service startup. No storage operation occurred above.
+                runtime[peer] = 60L
+                assertPreflightRecovers(hosts)
+
+                // An interrupted report must not be interpreted as confirmed recovery;
+                // fresh evidence permits an ordinary new connection attempt.
+                runtime.remove(peer)
+                assertPreflightRefuses(hosts)
+                runtime[peer] = 60L
+                assertPreflightRecovers(hosts)
+
                 SharedBlockGlobalConfig.REQUIRED_WATCHDOG_TIMEOUT.updateValue(0L)
                 probes.clear()
                 connections.clear()
@@ -124,6 +155,29 @@ class SharedBlockWatchdogAdmissionCase extends SubCase {
                 }
             }
         }
+    }
+
+    void assertPreflightRefuses(Set<String> hosts) {
+        probes.clear()
+        connections.clear()
+        def denied = connect()
+        assert !denied.success
+        assert probes.toSet() == hosts
+        assert probes.size() == hosts.size()
+        assert connections.isEmpty()
+    }
+
+    void assertPreflightRecovers(Set<String> hosts) {
+        probes.clear()
+        connections.clear()
+        def recovered = connect()
+        assert recovered.success : recovered.errorCode
+        assert probes.toSet() == hosts
+        assert probes.size() == hosts.size()
+        assert connections.size() == 1
+        assert connections[0].requireWatchdogTimeoutMatch
+        assert connections[0].watchdogFireTimeout == 60L
+        assert storageHostStatus() == PrimaryStorageHostStatus.Connected
     }
 
     FutureReturnValueCompletion connect() {
